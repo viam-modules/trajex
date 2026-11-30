@@ -742,7 +742,6 @@ void validate_joint_kinematics(const trajectory& traj,
                                const xvector<>& max_acceleration,
                                double tolerance_percent) {
     const size_t dof = max_velocity.size();
-    const double tol_factor = 1.0 + (tolerance_percent / 100.0);
 
     BOOST_TEST_CONTEXT("Joint-space kinematic validation") {
         // Boundary conditions: s_dot=0 at both endpoints forces all joint velocities to zero;
@@ -765,36 +764,37 @@ void validate_joint_kinematics(const trajectory& traj,
         const double sample_hz = 2.5 / traj.get_options().delta.count();
         auto sampler = uniform_sampler::quantized_for_trajectory(traj, viam::trajex::types::hertz{sample_hz});
 
+        criterion<at_sample_joint, limit_comparison> joint_velocity{"joint velocity", tolerance_percent};
+        criterion<at_sample_joint, limit_comparison> joint_acceleration{"joint acceleration", tolerance_percent};
+        criterion<across_samples_joint, limit_comparison> finite_difference_acceleration{"finite-difference joint acceleration",
+                                                                                         tolerance_percent};
+        criterion<across_samples_joint, ordered_comparison<std::less_equal<>>> position_velocity_consistency{
+            "joint position/velocity consistency (absolute, 10 * max_acceleration * dt)", 0.0};
+
         std::optional<struct trajectory::sample> prev;
         for (const auto& s : traj.samples(sampler)) {
-            BOOST_TEST_CONTEXT("t=" << s.time.count()) {
-                for (size_t i = 0; i < dof; ++i) {
-                    BOOST_TEST_CONTEXT("joint=" << i) {
-                        BOOST_CHECK_LE(std::abs(s.velocity(i)), max_velocity(i) * tol_factor);
-                        BOOST_CHECK_LE(std::abs(s.acceleration(i)), max_acceleration(i) * tol_factor);
+            for (size_t i = 0; i < dof; ++i) {
+                const auto at = at_sample_joint{.t = s.time, .joint = i};
+                joint_velocity.add(at, {.value = std::abs(s.velocity(i)), .limit = max_velocity(i)});
+                joint_acceleration.add(at, {.value = std::abs(s.acceleration(i)), .limit = max_acceleration(i)});
 
-                        if (prev.has_value()) {
-                            const double dt = (s.time - prev->time).count();
-
-                            const double delta_v = std::abs(s.velocity(i) - prev->velocity(i));
-                            const double finite_diff_acc = delta_v / dt;
-                            BOOST_TEST_CONTEXT("vel_fd: delta_v=" << delta_v << " dt=" << dt << " => " << finite_diff_acc
-                                                                  << " limit=" << max_acceleration(i)) {
-                                BOOST_CHECK_LE(finite_diff_acc, max_acceleration(i) * tol_factor);
-                            }
-
-                            // Trapezoidal velocity estimate from position; error is O(accel*dt).
-                            const double pos_fd = (s.configuration(i) - prev->configuration(i)) / dt;
-                            const double vel_avg = 0.5 * (s.velocity(i) + prev->velocity(i));
-                            BOOST_TEST_CONTEXT("pos_fd=" << pos_fd << " vel_avg=" << vel_avg << " diff=" << std::abs(pos_fd - vel_avg)) {
-                                BOOST_CHECK_LE(std::abs(pos_fd - vel_avg), max_acceleration(i) * dt * 10.0);
-                            }
-                        }
-                    }
+                if (!prev) {
+                    continue;
                 }
+                const auto across = across_samples_joint{.t_from = prev->time, .t_to = s.time, .joint = i};
+                const auto dt = (s.time - prev->time).count();
+
+                const auto delta_v = std::abs(s.velocity(i) - prev->velocity(i));
+                finite_difference_acceleration.add(across, {.value = delta_v / dt, .limit = max_acceleration(i)});
+
+                // Trapezoidal velocity estimate from position; error is O(accel*dt).
+                const auto pos_fd = (s.configuration(i) - prev->configuration(i)) / dt;
+                const auto vel_avg = 0.5 * (s.velocity(i) + prev->velocity(i));
+                position_velocity_consistency.add(across, {std::abs(pos_fd - vel_avg), max_acceleration(i) * dt * 10.0});
             }
             prev = s;
         }
+        verify(joint_velocity, joint_acceleration, finite_difference_acceleration, position_velocity_consistency);
     }
 }
 
