@@ -555,7 +555,7 @@ double tolerance_needed(const band_comparison& comparison) {
 
 double tolerance_needed(const close_comparison& comparison) {
     const auto [a, b] = comparison;
-    if (std::isnan(a) || std::isnan(b)) {
+    if (!std::isfinite(a) || !std::isfinite(b)) {
         return k_no_finite_tolerance;
     }
     const auto difference = std::abs(a - b);

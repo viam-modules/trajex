@@ -121,6 +121,15 @@ BOOST_AUTO_TEST_CASE(close_to_zero_admits_only_zero) {
     BOOST_TEST(!passes(close_comparison{.a = 0.0, .b = 1e-20}, 1e6));
 }
 
+BOOST_AUTO_TEST_CASE(close_with_an_infinite_operand_needs_infinite_tolerance) {
+    // inf - inf is NaN, so two equal infinities must not slip through as NaN, which a tally would read as
+    // passing. Boost's check fails them too.
+    BOOST_TEST(tolerance_needed(close_comparison{.a = k_infinity, .b = k_infinity}) == k_infinity);
+    BOOST_TEST(tolerance_needed(close_comparison{.a = -k_infinity, .b = -k_infinity}) == k_infinity);
+    BOOST_TEST(tolerance_needed(close_comparison{.a = k_infinity, .b = 1.0}) == k_infinity);
+    BOOST_TEST(!passes(close_comparison{.a = k_infinity, .b = k_infinity}, 1e6));
+}
+
 BOOST_AUTO_TEST_CASE(nan_needs_infinite_tolerance) {
     BOOST_TEST(tolerance_needed(limit_comparison{.value = k_nan, .limit = 1.0}) == k_infinity);
     BOOST_TEST(tolerance_needed(limit_comparison{.value = 1.0, .limit = k_nan}) == k_infinity);
