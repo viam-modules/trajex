@@ -50,8 +50,8 @@ void check_tolerance_needed(const Comparison& comparison, double expected_percen
     BOOST_TEST(!passes(comparison, needed * (1.0 - 1e-9)));
 }
 
-// A limit comparison that needs exactly `percent`, for driving a tally. The percentages the tally tests use
-// are exact in binary at limit 1.
+// A limit comparison that needs exactly `percent`, for driving a criterion. The percentages the criterion
+// tests use are exact in binary at limit 1.
 limit_comparison needing(double percent) {
     return {.value = 1.0 + (percent / 100.0), .limit = 1.0};
 }
@@ -60,7 +60,7 @@ at_point point(std::size_t index) {
     return {.index = index, .s = arc_length{static_cast<double>(index)}};
 }
 
-using point_limit_tally = tally<at_point, limit_comparison>;
+using point_limit_criterion = criterion<at_point, limit_comparison>;
 
 }  // namespace
 
@@ -123,8 +123,8 @@ BOOST_AUTO_TEST_CASE(close_to_zero_admits_only_zero) {
 }
 
 BOOST_AUTO_TEST_CASE(close_with_an_infinite_operand_needs_infinite_tolerance) {
-    // inf - inf is NaN, so two equal infinities must not slip through as NaN, which a tally would read as
-    // passing. Boost's check fails them too.
+    // inf - inf is NaN, so two equal infinities must not slip through as NaN, which a criterion would read
+    // as passing. Boost's check fails them too.
     BOOST_TEST(tolerance_needed(close_comparison{.a = k_infinity, .b = k_infinity}) == k_infinity);
     BOOST_TEST(tolerance_needed(close_comparison{.a = -k_infinity, .b = -k_infinity}) == k_infinity);
     BOOST_TEST(tolerance_needed(close_comparison{.a = k_infinity, .b = 1.0}) == k_infinity);
@@ -162,52 +162,53 @@ BOOST_AUTO_TEST_CASE(finite_needs_zero_or_infinite_tolerance) {
 
 BOOST_AUTO_TEST_SUITE_END()  // tolerance_needed_tests
 
-BOOST_AUTO_TEST_SUITE(tally_tests)
+BOOST_AUTO_TEST_SUITE(criterion_tests)
 
 BOOST_AUTO_TEST_CASE(nothing_added) {
-    const point_limit_tally t{50.0};
-    BOOST_TEST(t.violations() == 0U);
-    BOOST_TEST(!t.first_violation().has_value());
-    BOOST_TEST(!t.worst().has_value());
+    const point_limit_criterion c{"limit", 50.0};
+    BOOST_TEST(c.name() == "limit");
+    BOOST_TEST(c.violations() == 0U);
+    BOOST_TEST(!c.first_violation().has_value());
+    BOOST_TEST(!c.worst().has_value());
 }
 
 BOOST_AUTO_TEST_CASE(worst_is_kept_when_nothing_violates) {
-    point_limit_tally t{50.0};
-    t.add(point(0), needing(0.0));
-    t.add(point(1), needing(25.0));
-    t.add(point(2), needing(12.5));
-    BOOST_TEST(t.violations() == 0U);
-    BOOST_TEST(!t.first_violation().has_value());
-    BOOST_REQUIRE(t.worst().has_value());
-    BOOST_TEST(t.worst()->where.index == 1U);
+    point_limit_criterion c{"limit", 50.0};
+    c.add(point(0), needing(0.0));
+    c.add(point(1), needing(25.0));
+    c.add(point(2), needing(12.5));
+    BOOST_TEST(c.violations() == 0U);
+    BOOST_TEST(!c.first_violation().has_value());
+    BOOST_REQUIRE(c.worst().has_value());
+    BOOST_TEST(c.worst()->where.index == 1U);
 }
 
 BOOST_AUTO_TEST_CASE(counts_violations_and_keeps_the_first_violation_and_the_worst_check) {
-    point_limit_tally t{50.0};
-    t.add(point(0), needing(25.0));
-    t.add(point(1), needing(50.0));  // exactly at the threshold passes
-    t.add(point(2), needing(100.0));
-    t.add(point(3), needing(300.0));
-    t.add(point(4), needing(75.0));
-    t.add(point(5), needing(300.0));  // a tie keeps the earlier worst
-    BOOST_TEST(t.violations() == 4U);
-    BOOST_REQUIRE(t.first_violation().has_value());
-    BOOST_TEST(t.first_violation()->where.index == 2U);
-    BOOST_REQUIRE(t.worst().has_value());
-    BOOST_TEST(t.worst()->where.index == 3U);
-    BOOST_TEST(tolerance_needed(t.worst()->comparison) == 300.0);
+    point_limit_criterion c{"limit", 50.0};
+    c.add(point(0), needing(25.0));
+    c.add(point(1), needing(50.0));  // exactly at the threshold passes
+    c.add(point(2), needing(100.0));
+    c.add(point(3), needing(300.0));
+    c.add(point(4), needing(75.0));
+    c.add(point(5), needing(300.0));  // a tie keeps the earlier worst
+    BOOST_TEST(c.violations() == 4U);
+    BOOST_REQUIRE(c.first_violation().has_value());
+    BOOST_TEST(c.first_violation()->where.index == 2U);
+    BOOST_REQUIRE(c.worst().has_value());
+    BOOST_TEST(c.worst()->where.index == 3U);
+    BOOST_TEST(tolerance_needed(c.worst()->comparison) == 300.0);
 }
 
 BOOST_AUTO_TEST_CASE(nan_is_the_worst_check) {
-    point_limit_tally t{50.0};
-    t.add(point(0), needing(1000.0));
-    t.add(point(1), limit_comparison{.value = k_nan, .limit = 1.0});
-    t.add(point(2), needing(2000.0));
-    BOOST_TEST(t.violations() == 3U);
-    BOOST_REQUIRE(t.worst().has_value());
-    BOOST_TEST(t.worst()->where.index == 1U);
+    point_limit_criterion c{"limit", 50.0};
+    c.add(point(0), needing(1000.0));
+    c.add(point(1), limit_comparison{.value = k_nan, .limit = 1.0});
+    c.add(point(2), needing(2000.0));
+    BOOST_TEST(c.violations() == 3U);
+    BOOST_REQUIRE(c.worst().has_value());
+    BOOST_TEST(c.worst()->where.index == 1U);
 }
 
-BOOST_AUTO_TEST_SUITE_END()  // tally_tests
+BOOST_AUTO_TEST_SUITE_END()  // criterion_tests
 
 BOOST_AUTO_TEST_SUITE_END()  // test_utils_tests

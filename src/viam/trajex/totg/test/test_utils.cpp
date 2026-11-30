@@ -57,18 +57,24 @@ constexpr bool k_log_met_expectations = false;
 
 constexpr auto k_no_finite_tolerance = std::numeric_limits<double>::infinity();
 
-// One assertion per tally, made after the loop that filled it, so a passing run formats nothing.
+// One assertion per criterion, made after the loop that filled it, so a passing run formats nothing.
 template <typename Where, typename Comparison>
-void check_no_violations(std::string_view category, const tally<Where, Comparison>& t) {
-    if (t.violations() == 0) {
+void verify(const criterion<Where, Comparison>& c) {
+    if (c.violations() == 0) {
         return;
     }
     // Formatted here rather than streamed into BOOST_ERROR, which would print the threshold at its own
     // precision and everything else at the stream's.
     std::ostringstream message;
-    message << std::setprecision(10) << category << ": " << t.violations() << " violations beyond " << t.threshold_percent() << "%; first "
-            << *t.first_violation() << "; worst " << *t.worst();
+    message << std::setprecision(10) << c.name() << ": " << c.violations() << " violations beyond " << c.threshold_percent() << "%; first "
+            << *c.first_violation() << "; worst " << *c.worst();
     BOOST_ERROR(message.str());
+}
+
+// Each call in the fold resolves to the single-criterion overload above, which is more specialized.
+template <typename... Wheres, typename... Comparisons>
+void verify(const criterion<Wheres, Comparisons>&... criteria) {
+    (verify(criteria), ...);
 }
 
 }  // namespace
@@ -639,13 +645,13 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         }
 
         // Boundedness
-        tally<at_point, finite_comparison> s_finite{0.0};
-        tally<at_point, finite_comparison> s_dot_finite{0.0};
-        tally<at_point, finite_comparison> s_ddot_finite{0.0};
-        tally<at_point, finite_comparison> time_finite{0.0};
-        tally<at_point, ordered_comparison<std::greater_equal<>>> s_nonnegative{0.0};
-        tally<at_point, ordered_comparison<std::less_equal<>>> s_within_path{0.0};
-        tally<at_point, ordered_comparison<std::greater_equal<>>> s_dot_nonnegative{0.0};
+        criterion<at_point, finite_comparison> s_finite{"s finite", 0.0};
+        criterion<at_point, finite_comparison> s_dot_finite{"s_dot finite", 0.0};
+        criterion<at_point, finite_comparison> s_ddot_finite{"s_ddot finite", 0.0};
+        criterion<at_point, finite_comparison> time_finite{"time finite", 0.0};
+        criterion<at_point, ordered_comparison<std::greater_equal<>>> s_nonnegative{"s >= 0", 0.0};
+        criterion<at_point, ordered_comparison<std::less_equal<>>> s_within_path{"s <= path length", 0.0};
+        criterion<at_point, ordered_comparison<std::greater_equal<>>> s_dot_nonnegative{"s_dot >= 0", 0.0};
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
             const auto where = at_point{.index = i, .s = pt.s};
@@ -659,17 +665,11 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
             s_within_path.add(where, {s, static_cast<double>(p.length())});
             s_dot_nonnegative.add(where, {s_dot, 0.0});
         }
-        check_no_violations("s finite", s_finite);
-        check_no_violations("s_dot finite", s_dot_finite);
-        check_no_violations("s_ddot finite", s_ddot_finite);
-        check_no_violations("time finite", time_finite);
-        check_no_violations("s >= 0", s_nonnegative);
-        check_no_violations("s <= path length", s_within_path);
-        check_no_violations("s_dot >= 0", s_dot_nonnegative);
+        verify(s_finite, s_dot_finite, s_ddot_finite, time_finite, s_nonnegative, s_within_path, s_dot_nonnegative);
 
         // Monotonicity
-        tally<across_step, ordered_comparison<std::less<>>> time_increasing{0.0};
-        tally<across_step, ordered_comparison<std::less<>>> s_increasing{0.0};
+        criterion<across_step, ordered_comparison<std::less<>>> time_increasing{"time strictly increasing", 0.0};
+        criterion<across_step, ordered_comparison<std::less<>>> s_increasing{"s strictly increasing", 0.0};
         for (size_t i = 1; i < points.size(); ++i) {
             const auto& prev = points[i - 1];
             const auto& curr = points[i];
@@ -677,12 +677,11 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
             time_increasing.add(where, {prev.time.count(), curr.time.count()});
             s_increasing.add(where, {static_cast<double>(prev.s), static_cast<double>(curr.s)});
         }
-        check_no_violations("time strictly increasing", time_increasing);
-        check_no_violations("s strictly increasing", s_increasing);
+        verify(time_increasing, s_increasing);
 
         // Phase plane constraints (velocity limits and acceleration bounds)
-        tally<at_point, limit_comparison> phase_plane_velocity{tolerance_percent};
-        tally<at_point, band_comparison> phase_plane_acceleration{tolerance_percent};
+        criterion<at_point, limit_comparison> phase_plane_velocity{"phase-plane velocity limit", tolerance_percent};
+        criterion<at_point, band_comparison> phase_plane_acceleration{"phase-plane acceleration bounds", tolerance_percent};
         auto cursor = p.create_cursor(arc_length{0.0});
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
@@ -699,8 +698,7 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
                                           .lower = static_cast<double>(bounds.s_ddot_min),
                                           .upper = static_cast<double>(bounds.s_ddot_max)});
         }
-        check_no_violations("phase-plane velocity limit", phase_plane_velocity);
-        check_no_violations("phase-plane acceleration bounds", phase_plane_acceleration);
+        verify(phase_plane_velocity, phase_plane_acceleration);
 
         // Integration point kinematic consistency
         //
@@ -708,9 +706,10 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         // Starting from point i with (s, s_dot, s_ddot), constant-acceleration integration
         // should approximately reach point i+1's (s, s_dot). This checks that the stored
         // acceleration values and time steps produce the claimed trajectory.
-        tally<across_step, close_comparison> position_consistency{tolerance_percent};
-        tally<across_step, close_comparison> velocity_consistency{tolerance_percent};
-        tally<across_step, ordered_comparison<std::less<>>> near_zero_velocity_consistency{0.0};
+        criterion<across_step, close_comparison> position_consistency{"position consistency", tolerance_percent};
+        criterion<across_step, close_comparison> velocity_consistency{"velocity consistency", tolerance_percent};
+        criterion<across_step, ordered_comparison<std::less<>>> near_zero_velocity_consistency{
+            "velocity consistency near zero (absolute, 1e-9)", 0.0};
         for (size_t i = 0; i + 1 < points.size(); ++i) {
             const auto& curr = points[i];
             const auto& next = points[i + 1];
@@ -734,9 +733,7 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
                 velocity_consistency.add(where, {.a = predicted, .b = next_s_dot});
             }
         }
-        check_no_violations("position consistency", position_consistency);
-        check_no_violations("velocity consistency", velocity_consistency);
-        check_no_violations("velocity consistency near zero (absolute, 1e-9)", near_zero_velocity_consistency);
+        verify(position_consistency, velocity_consistency, near_zero_velocity_consistency);
     }
 }
 

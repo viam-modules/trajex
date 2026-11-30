@@ -14,6 +14,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include <viam/trajex/totg/observers.hpp>
@@ -152,9 +153,9 @@ class expectation_observer final : public trajectory::integration_observer {
     std::deque<integration_expectation> expectations_;
 };
 
-// Checks and tallies. A check is one comparison a validator makes, at one place. A tally accumulates every
-// check of one category over a trajectory and keeps what the judge needs: how many checks were violations,
-// the first violation, and the worst check of all, violation or not.
+// Checks and criteria. A check is one comparison a validator makes, at one place. A criterion accumulates
+// every check of one category over a trajectory and keeps what verifying it needs: how many checks were
+// violations, the first violation, and the worst check of all, violation or not.
 
 // What a check compares. Each comparison has one form, taken from the predicate the validators applied
 // before measuring, and knows the smallest tolerance, in percent, at which it passes.
@@ -283,14 +284,18 @@ std::ostream& operator<<(std::ostream& os, const check<Where, Comparison>& c) {
     return os;
 }
 
-/// Every check of one category over a trajectory. A check is a violation when it needs more tolerance than
-/// the tally's threshold.
+/// Every check of one category over a trajectory, under a name for failure messages. A check is a violation
+/// when it needs more tolerance than the criterion's threshold.
 template <typename Where, typename Comparison>
-class tally {
+class criterion {
    public:
     using check_type = check<Where, Comparison>;
 
-    explicit tally(double threshold_percent) : threshold_percent_{threshold_percent} {}
+    criterion(std::string name, double threshold_percent) : name_{std::move(name)}, threshold_percent_{threshold_percent} {}
+
+    const std::string& name() const noexcept {
+        return name_;
+    }
 
     void add(const Where& where, const Comparison& comparison) {
         const auto needed = tolerance_needed(comparison);
@@ -322,6 +327,7 @@ class tally {
     }
 
    private:
+    std::string name_;
     double threshold_percent_;
     std::size_t violations_ = 0;
     std::optional<check_type> first_violation_;
