@@ -517,6 +517,58 @@ void expectation_observer::on_trajectory_extended(const trajectory& traj, splice
     }
 }
 
+namespace {
+
+constexpr auto k_no_finite_tolerance = std::numeric_limits<double>::infinity();
+
+}  // namespace
+
+double tolerance_needed(const limit_comparison& comparison) {
+    const auto [value, limit] = comparison;
+    if (std::isnan(value) || std::isnan(limit)) {
+        return k_no_finite_tolerance;
+    }
+    if (value <= limit) {
+        return 0.0;
+    }
+    if (!(limit > 0.0)) {
+        return k_no_finite_tolerance;
+    }
+    return ((value / limit) - 1.0) * 100.0;
+}
+
+double tolerance_needed(const band_comparison& comparison) {
+    const auto [value, lower, upper] = comparison;
+    if (std::isnan(value) || std::isnan(lower) || std::isnan(upper)) {
+        return k_no_finite_tolerance;
+    }
+    if (value >= lower && value <= upper) {
+        return 0.0;
+    }
+    const auto scale = std::max(std::abs(lower), std::abs(upper));
+    if (!(scale > 0.0)) {
+        return k_no_finite_tolerance;
+    }
+    const auto excess = std::max(value - upper, lower - value);
+    return (excess / scale) * 100.0;
+}
+
+double tolerance_needed(const close_comparison& comparison) {
+    const auto [a, b] = comparison;
+    if (std::isnan(a) || std::isnan(b)) {
+        return k_no_finite_tolerance;
+    }
+    const auto difference = std::abs(a - b);
+    if (difference == 0.0) {
+        return 0.0;
+    }
+    const auto smaller = std::min(std::abs(a), std::abs(b));
+    if (!(smaller > 0.0)) {
+        return k_no_finite_tolerance;
+    }
+    return (difference / smaller) * 100.0;
+}
+
 void validate_trajectory_invariants(const trajectory& traj, double tolerance_percent) {
     const auto& points = traj.get_integration_points();
     const auto& p = traj.path();

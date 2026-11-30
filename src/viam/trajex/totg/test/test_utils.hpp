@@ -147,6 +147,120 @@ class expectation_observer final : public trajectory::integration_observer {
     std::deque<integration_expectation> expectations_;
 };
 
+// Checks and tallies. A check is one comparison a validator makes, at one place. A tally accumulates every
+// check of one category over a trajectory and keeps what the judge needs: how many checks were violations,
+// the first violation, and the worst check of all, violation or not.
+
+// What a check compares. Each comparison has one form, taken from the predicate the validators applied
+// before measuring, and knows the smallest tolerance, in percent, at which it passes.
+
+/// `value <= limit * (1 + tolerance / 100)`. The phase-plane velocity check and every joint limit check.
+struct limit_comparison {
+    double value;
+    double limit;
+};
+
+/// `value` within `[lower, upper]`, widened on both sides by `max(|lower|, |upper|) * tolerance / 100`. The
+/// phase-plane acceleration check.
+struct band_comparison {
+    double value;
+    double lower;
+    double upper;
+};
+
+/// `BOOST_CHECK_CLOSE(a, b, tolerance)`, whose strong form takes the larger of the two relative differences.
+/// The kinematic consistency checks.
+struct close_comparison {
+    double a;
+    double b;
+};
+
+/// The smallest tolerance, in percent, at which the comparison passes. Zero when it passes with no
+/// tolerance; +inf when no finite tolerance passes it, which includes any excess over zero and any NaN.
+double tolerance_needed(const limit_comparison& comparison);
+double tolerance_needed(const band_comparison& comparison);
+double tolerance_needed(const close_comparison& comparison);
+
+// Where a check happens.
+
+/// An integration point.
+struct at_point {
+    std::size_t index;
+    arc_length s;
+};
+
+/// The step from integration point `from` to the next.
+struct across_step {
+    std::size_t from;
+    arc_length s_from;
+    arc_length s_to;
+};
+
+/// One joint at one sample.
+struct at_sample_joint {
+    trajectory::seconds t;
+    std::size_t joint;
+};
+
+/// One joint across two consecutive samples.
+struct across_samples_joint {
+    trajectory::seconds t_from;
+    trajectory::seconds t_to;
+    std::size_t joint;
+};
+
+/// One comparison at one place.
+template <typename Where, typename Comparison>
+struct check {
+    Where where;
+    Comparison comparison;
+};
+
+/// Every check of one category over a trajectory. A check is a violation when it needs more tolerance than
+/// the tally's threshold.
+template <typename Where, typename Comparison>
+class tally {
+   public:
+    using check_type = check<Where, Comparison>;
+
+    explicit tally(double threshold_percent) : threshold_percent_{threshold_percent} {}
+
+    void add(const Where& where, const Comparison& comparison) {
+        const auto needed = tolerance_needed(comparison);
+        if (needed > threshold_percent_) {
+            ++violations_;
+            if (!first_violation_) {
+                first_violation_.emplace(check_type{where, comparison});
+            }
+        }
+        if (!worst_ || needed > tolerance_needed(worst_->comparison)) {
+            worst_.emplace(check_type{where, comparison});
+        }
+    }
+
+    double threshold_percent() const noexcept {
+        return threshold_percent_;
+    }
+
+    std::size_t violations() const noexcept {
+        return violations_;
+    }
+
+    const std::optional<check_type>& first_violation() const noexcept {
+        return first_violation_;
+    }
+
+    const std::optional<check_type>& worst() const noexcept {
+        return worst_;
+    }
+
+   private:
+    double threshold_percent_;
+    std::size_t violations_ = 0;
+    std::optional<check_type> first_violation_;
+    std::optional<check_type> worst_;
+};
+
 /// Validates fundamental trajectory invariants.
 void validate_trajectory_invariants(const trajectory& traj, double tolerance_percent = 0.1);
 
