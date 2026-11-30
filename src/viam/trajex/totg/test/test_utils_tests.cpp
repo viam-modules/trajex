@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <limits>
 
 #include <boost/test/tools/floating_point_comparison.hpp>
@@ -138,6 +139,25 @@ BOOST_AUTO_TEST_CASE(nan_needs_infinite_tolerance) {
     BOOST_TEST(tolerance_needed(band_comparison{.value = 0.0, .lower = -1.0, .upper = k_nan}) == k_infinity);
     BOOST_TEST(tolerance_needed(close_comparison{.a = k_nan, .b = 1.0}) == k_infinity);
     BOOST_TEST(tolerance_needed(close_comparison{.a = 1.0, .b = k_nan}) == k_infinity);
+}
+
+BOOST_AUTO_TEST_CASE(ordered_needs_zero_or_infinite_tolerance) {
+    BOOST_TEST(tolerance_needed(ordered_comparison<std::less<>>{.lhs = 1.0, .rhs = 2.0}) == 0.0);
+    BOOST_TEST(tolerance_needed(ordered_comparison<std::less<>>{.lhs = 2.0, .rhs = 2.0}) == k_infinity);
+    BOOST_TEST(tolerance_needed(ordered_comparison<std::less_equal<>>{.lhs = 2.0, .rhs = 2.0}) == 0.0);
+    BOOST_TEST(tolerance_needed(ordered_comparison<std::greater_equal<>>{.lhs = -1e-300, .rhs = 0.0}) == k_infinity);
+    BOOST_TEST(tolerance_needed(ordered_comparison<std::greater_equal<>>{.lhs = k_nan, .rhs = 0.0}) == k_infinity);
+
+    // Ordering admits infinity; finite_comparison exists for that.
+    BOOST_TEST(tolerance_needed(ordered_comparison<std::greater_equal<>>{.lhs = k_infinity, .rhs = 0.0}) == 0.0);
+}
+
+BOOST_AUTO_TEST_CASE(finite_needs_zero_or_infinite_tolerance) {
+    BOOST_TEST(tolerance_needed(finite_comparison{.value = 0.0}) == 0.0);
+    BOOST_TEST(tolerance_needed(finite_comparison{.value = -1e300}) == 0.0);
+    BOOST_TEST(tolerance_needed(finite_comparison{.value = k_infinity}) == k_infinity);
+    BOOST_TEST(tolerance_needed(finite_comparison{.value = -k_infinity}) == k_infinity);
+    BOOST_TEST(tolerance_needed(finite_comparison{.value = k_nan}) == k_infinity);
 }
 
 BOOST_AUTO_TEST_SUITE_END()  // tolerance_needed_tests

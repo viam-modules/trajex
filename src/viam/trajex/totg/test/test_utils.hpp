@@ -2,13 +2,18 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <deque>
 #include <exception>
-#include <iosfwd>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include <viam/trajex/totg/observers.hpp>
@@ -181,6 +186,28 @@ double tolerance_needed(const limit_comparison& comparison);
 double tolerance_needed(const band_comparison& comparison);
 double tolerance_needed(const close_comparison& comparison);
 
+// Exact comparisons either hold or do not, so they need zero tolerance or no finite tolerance at all.
+
+/// `Order{}(lhs, rhs)`, where `Order` is a standard comparison object such as `std::less<>` or
+/// `std::greater_equal<>`. NaN fails every one of them.
+template <std::relation<double, double> Order>
+struct ordered_comparison {
+    double lhs;
+    double rhs;
+};
+
+/// `std::isfinite(value)`. Ordering alone admits infinity, since `inf >= 0` holds.
+struct finite_comparison {
+    double value;
+};
+
+template <std::relation<double, double> Order>
+double tolerance_needed(const ordered_comparison<Order>& comparison) {
+    return Order{}(comparison.lhs, comparison.rhs) ? 0.0 : std::numeric_limits<double>::infinity();
+}
+
+double tolerance_needed(const finite_comparison& comparison);
+
 // Where a check happens.
 
 /// An integration point.
@@ -215,6 +242,46 @@ struct check {
     Where where;
     Comparison comparison;
 };
+
+// Printing, for failure messages.
+
+std::ostream& operator<<(std::ostream& os, const limit_comparison& comparison);
+std::ostream& operator<<(std::ostream& os, const band_comparison& comparison);
+std::ostream& operator<<(std::ostream& os, const close_comparison& comparison);
+std::ostream& operator<<(std::ostream& os, const finite_comparison& comparison);
+
+constexpr std::string_view order_symbol(std::less<>) noexcept {
+    return "<";
+}
+constexpr std::string_view order_symbol(std::less_equal<>) noexcept {
+    return "<=";
+}
+constexpr std::string_view order_symbol(std::greater<>) noexcept {
+    return ">";
+}
+constexpr std::string_view order_symbol(std::greater_equal<>) noexcept {
+    return ">=";
+}
+
+template <std::relation<double, double> Order>
+std::ostream& operator<<(std::ostream& os, const ordered_comparison<Order>& comparison) {
+    return os << comparison.lhs << ' ' << order_symbol(Order{}) << ' ' << comparison.rhs;
+}
+
+std::ostream& operator<<(std::ostream& os, const at_point& where);
+std::ostream& operator<<(std::ostream& os, const across_step& where);
+std::ostream& operator<<(std::ostream& os, const at_sample_joint& where);
+std::ostream& operator<<(std::ostream& os, const across_samples_joint& where);
+
+template <typename Where, typename Comparison>
+std::ostream& operator<<(std::ostream& os, const check<Where, Comparison>& c) {
+    os << c.where << ": " << c.comparison;
+    // An exact check needs either no tolerance or no finite one, and saying so adds nothing.
+    if (const auto needed = tolerance_needed(c.comparison); needed > 0.0 && std::isfinite(needed)) {
+        os << " (needs " << needed << "%)";
+    }
+    return os;
+}
 
 /// Every check of one category over a trajectory. A check is a violation when it needs more tolerance than
 /// the tally's threshold.
