@@ -165,15 +165,31 @@ BOOST_AUTO_TEST_SUITE_END()  // tolerance_needed_tests
 BOOST_AUTO_TEST_SUITE(criterion_tests)
 
 BOOST_AUTO_TEST_CASE(nothing_added) {
-    const point_limit_criterion c{"limit", 50.0};
+    const point_limit_criterion c{"limit", {.desired = 50.0}};
     BOOST_TEST(c.name() == "limit");
     BOOST_TEST(c.violations() == 0U);
     BOOST_TEST(!c.first_violation().has_value());
     BOOST_TEST(!c.worst().has_value());
 }
 
+BOOST_AUTO_TEST_CASE(holds_its_tolerances) {
+    // Exact by default: anything needing more than no tolerance at all is a violation.
+    point_limit_criterion exact{"exact"};
+    BOOST_TEST(exact.tolerances().desired == 0.0);
+    BOOST_TEST(!exact.tolerances().required.has_value());
+    exact.add(point(0), needing(0.0));
+    exact.add(point(1), needing(25.0));
+    BOOST_TEST(exact.violations() == 1U);
+
+    const point_limit_criterion relaxed{"relaxed", {.desired = 0.1, .required = {{.percent = 220.0, .violations = 14}}}};
+    BOOST_TEST(relaxed.tolerances().desired == 0.1);
+    BOOST_REQUIRE(relaxed.tolerances().required.has_value());
+    BOOST_TEST(relaxed.tolerances().required->percent == 220.0);
+    BOOST_TEST(relaxed.tolerances().required->violations == 14U);
+}
+
 BOOST_AUTO_TEST_CASE(worst_is_kept_when_nothing_violates) {
-    point_limit_criterion c{"limit", 50.0};
+    point_limit_criterion c{"limit", {.desired = 50.0}};
     c.add(point(0), needing(0.0));
     c.add(point(1), needing(25.0));
     c.add(point(2), needing(12.5));
@@ -184,7 +200,7 @@ BOOST_AUTO_TEST_CASE(worst_is_kept_when_nothing_violates) {
 }
 
 BOOST_AUTO_TEST_CASE(counts_violations_and_keeps_the_first_violation_and_the_worst_check) {
-    point_limit_criterion c{"limit", 50.0};
+    point_limit_criterion c{"limit", {.desired = 50.0}};
     c.add(point(0), needing(25.0));
     c.add(point(1), needing(50.0));  // exactly at the threshold passes
     c.add(point(2), needing(100.0));
@@ -200,7 +216,7 @@ BOOST_AUTO_TEST_CASE(counts_violations_and_keeps_the_first_violation_and_the_wor
 }
 
 BOOST_AUTO_TEST_CASE(nan_is_the_worst_check) {
-    point_limit_criterion c{"limit", 50.0};
+    point_limit_criterion c{"limit", {.desired = 50.0}};
     c.add(point(0), needing(1000.0));
     c.add(point(1), limit_comparison{.value = k_nan, .limit = 1.0});
     c.add(point(2), needing(2000.0));

@@ -284,22 +284,39 @@ std::ostream& operator<<(std::ostream& os, const check<Where, Comparison>& c) {
     return os;
 }
 
+/// The tolerances, in percent, a criterion is held to. Desired is what the code should meet. Required, when
+/// present, is what a test needs until it can, together with how many checks are expected to exceed desired
+/// in the meantime.
+struct tolerances {
+    struct required {
+        double percent;
+        std::size_t violations;
+    };
+
+    double desired = 0.0;
+    std::optional<struct required> required = std::nullopt;
+};
+
 /// Every check of one category over a trajectory, under a name for failure messages. A check is a violation
-/// when it needs more tolerance than the criterion's threshold.
+/// when it needs more tolerance than the desired one.
 template <typename Where, typename Comparison>
 class criterion {
    public:
     using check_type = check<Where, Comparison>;
 
-    criterion(std::string name, double threshold_percent) : name_{std::move(name)}, threshold_percent_{threshold_percent} {}
+    explicit criterion(std::string name, struct tolerances tolerances = {}) : name_{std::move(name)}, tolerances_{std::move(tolerances)} {}
 
     const std::string& name() const noexcept {
         return name_;
     }
 
+    const struct tolerances& tolerances() const noexcept {
+        return tolerances_;
+    }
+
     void add(const Where& where, const Comparison& comparison) {
         const auto needed = tolerance_needed(comparison);
-        if (needed > threshold_percent_) {
+        if (needed > tolerances_.desired) {
             ++violations_;
             if (!first_violation_) {
                 first_violation_.emplace(check_type{where, comparison});
@@ -308,10 +325,6 @@ class criterion {
         if (!worst_ || needed > tolerance_needed(worst_->comparison)) {
             worst_.emplace(check_type{where, comparison});
         }
-    }
-
-    double threshold_percent() const noexcept {
-        return threshold_percent_;
     }
 
     std::size_t violations() const noexcept {
@@ -328,7 +341,7 @@ class criterion {
 
    private:
     std::string name_;
-    double threshold_percent_;
+    struct tolerances tolerances_;
     std::size_t violations_ = 0;
     std::optional<check_type> first_violation_;
     std::optional<check_type> worst_;

@@ -66,7 +66,7 @@ void verify(const criterion<Where, Comparison>& c) {
     // Formatted here rather than streamed into BOOST_ERROR, which would print the threshold at its own
     // precision and everything else at the stream's.
     std::ostringstream message;
-    message << std::setprecision(10) << c.name() << ": " << c.violations() << " violations beyond " << c.threshold_percent() << "%; first "
+    message << std::setprecision(10) << c.name() << ": " << c.violations() << " violations beyond " << c.tolerances().desired << "%; first "
             << *c.first_violation() << "; worst " << *c.worst();
     BOOST_ERROR(message.str());
 }
@@ -645,13 +645,13 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         }
 
         // Boundedness
-        criterion<at_point, finite_comparison> s_finite{"s finite", 0.0};
-        criterion<at_point, finite_comparison> s_dot_finite{"s_dot finite", 0.0};
-        criterion<at_point, finite_comparison> s_ddot_finite{"s_ddot finite", 0.0};
-        criterion<at_point, finite_comparison> time_finite{"time finite", 0.0};
-        criterion<at_point, ordered_comparison<std::greater_equal<>>> s_nonnegative{"s >= 0", 0.0};
-        criterion<at_point, ordered_comparison<std::less_equal<>>> s_within_path{"s <= path length", 0.0};
-        criterion<at_point, ordered_comparison<std::greater_equal<>>> s_dot_nonnegative{"s_dot >= 0", 0.0};
+        criterion<at_point, finite_comparison> s_finite{"s finite"};
+        criterion<at_point, finite_comparison> s_dot_finite{"s_dot finite"};
+        criterion<at_point, finite_comparison> s_ddot_finite{"s_ddot finite"};
+        criterion<at_point, finite_comparison> time_finite{"time finite"};
+        criterion<at_point, ordered_comparison<std::greater_equal<>>> s_nonnegative{"s >= 0"};
+        criterion<at_point, ordered_comparison<std::less_equal<>>> s_within_path{"s <= path length"};
+        criterion<at_point, ordered_comparison<std::greater_equal<>>> s_dot_nonnegative{"s_dot >= 0"};
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
             const auto where = at_point{.index = i, .s = pt.s};
@@ -668,8 +668,8 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         verify(s_finite, s_dot_finite, s_ddot_finite, time_finite, s_nonnegative, s_within_path, s_dot_nonnegative);
 
         // Monotonicity
-        criterion<across_step, ordered_comparison<std::less<>>> time_increasing{"time strictly increasing", 0.0};
-        criterion<across_step, ordered_comparison<std::less<>>> s_increasing{"s strictly increasing", 0.0};
+        criterion<across_step, ordered_comparison<std::less<>>> time_increasing{"time strictly increasing"};
+        criterion<across_step, ordered_comparison<std::less<>>> s_increasing{"s strictly increasing"};
         for (size_t i = 1; i < points.size(); ++i) {
             const auto& prev = points[i - 1];
             const auto& curr = points[i];
@@ -680,8 +680,8 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         verify(time_increasing, s_increasing);
 
         // Phase plane constraints (velocity limits and acceleration bounds)
-        criterion<at_point, limit_comparison> phase_plane_velocity{"phase-plane velocity limit", tolerance_percent};
-        criterion<at_point, band_comparison> phase_plane_acceleration{"phase-plane acceleration bounds", tolerance_percent};
+        criterion<at_point, limit_comparison> phase_plane_velocity{"phase-plane velocity limit", {.desired = tolerance_percent}};
+        criterion<at_point, band_comparison> phase_plane_acceleration{"phase-plane acceleration bounds", {.desired = tolerance_percent}};
         auto cursor = p.create_cursor(arc_length{0.0});
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
@@ -706,10 +706,10 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         // Starting from point i with (s, s_dot, s_ddot), constant-acceleration integration
         // should approximately reach point i+1's (s, s_dot). This checks that the stored
         // acceleration values and time steps produce the claimed trajectory.
-        criterion<across_step, close_comparison> position_consistency{"position consistency", tolerance_percent};
-        criterion<across_step, close_comparison> velocity_consistency{"velocity consistency", tolerance_percent};
+        criterion<across_step, close_comparison> position_consistency{"position consistency", {.desired = tolerance_percent}};
+        criterion<across_step, close_comparison> velocity_consistency{"velocity consistency", {.desired = tolerance_percent}};
         criterion<across_step, ordered_comparison<std::less<>>> near_zero_velocity_consistency{
-            "velocity consistency near zero (absolute, 1e-9)", 0.0};
+            "velocity consistency near zero (absolute, 1e-9)"};
         for (size_t i = 0; i + 1 < points.size(); ++i) {
             const auto& curr = points[i];
             const auto& next = points[i + 1];
@@ -764,12 +764,12 @@ void validate_joint_kinematics(const trajectory& traj,
         const double sample_hz = 2.5 / traj.get_options().delta.count();
         auto sampler = uniform_sampler::quantized_for_trajectory(traj, viam::trajex::types::hertz{sample_hz});
 
-        criterion<at_sample_joint, limit_comparison> joint_velocity{"joint velocity", tolerance_percent};
-        criterion<at_sample_joint, limit_comparison> joint_acceleration{"joint acceleration", tolerance_percent};
+        criterion<at_sample_joint, limit_comparison> joint_velocity{"joint velocity", {.desired = tolerance_percent}};
+        criterion<at_sample_joint, limit_comparison> joint_acceleration{"joint acceleration", {.desired = tolerance_percent}};
         criterion<across_samples_joint, limit_comparison> finite_difference_acceleration{"finite-difference joint acceleration",
-                                                                                         tolerance_percent};
+                                                                                         {.desired = tolerance_percent}};
         criterion<across_samples_joint, ordered_comparison<std::less_equal<>>> position_velocity_consistency{
-            "joint position/velocity consistency (absolute, 10 * max_acceleration * dt)", 0.0};
+            "joint position/velocity consistency (absolute, 10 * max_acceleration * dt)"};
 
         std::optional<struct trajectory::sample> prev;
         for (const auto& s : traj.samples(sampler)) {
