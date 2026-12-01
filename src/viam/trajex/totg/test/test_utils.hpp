@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <viam/trajex/totg/observers.hpp>
 #include <viam/trajex/totg/path.hpp>
@@ -160,10 +161,18 @@ class expectation_observer final : public trajectory::integration_observer {
 // What a check compares. Each comparison has one form, taken from the predicate the validators applied
 // before measuring, and knows the smallest tolerance, in percent, at which it passes.
 
+// Each comparison's tolerance_needed() is the smallest tolerance, in percent, at which it passes: zero when it
+// passes with no tolerance, and +inf when no finite tolerance passes it, which includes any excess over zero
+// and any NaN.
+
 /// `value <= limit * (1 + tolerance / 100)`. The phase-plane velocity check and every joint limit check.
 struct limit_comparison {
     double value;
     double limit;
+
+    double tolerance_needed() const;
+
+    friend std::ostream& operator<<(std::ostream& os, const limit_comparison& comparison);
 };
 
 /// `value` within `[lower, upper]`, widened on both sides by `max(|lower|, |upper|) * tolerance / 100`. The
@@ -172,6 +181,10 @@ struct band_comparison {
     double value;
     double lower;
     double upper;
+
+    double tolerance_needed() const;
+
+    friend std::ostream& operator<<(std::ostream& os, const band_comparison& comparison);
 };
 
 /// `BOOST_CHECK_CLOSE(a, b, tolerance)`, whose strong form takes the larger of the two relative differences.
@@ -179,13 +192,11 @@ struct band_comparison {
 struct close_comparison {
     double a;
     double b;
-};
 
-/// The smallest tolerance, in percent, at which the comparison passes. Zero when it passes with no
-/// tolerance; +inf when no finite tolerance passes it, which includes any excess over zero and any NaN.
-double tolerance_needed(const limit_comparison& comparison);
-double tolerance_needed(const band_comparison& comparison);
-double tolerance_needed(const close_comparison& comparison);
+    double tolerance_needed() const;
+
+    friend std::ostream& operator<<(std::ostream& os, const close_comparison& comparison);
+};
 
 // Exact comparisons either hold or do not, so they need zero tolerance or no finite tolerance at all.
 
@@ -195,19 +206,38 @@ template <std::relation<double, double> Order>
 struct ordered_comparison {
     double lhs;
     double rhs;
+
+    double tolerance_needed() const {
+        return Order{}(lhs, rhs) ? 0.0 : std::numeric_limits<double>::infinity();
+    }
+
+    static constexpr std::string_view symbol() noexcept {
+        if constexpr (std::same_as<Order, std::less<>>) {
+            return "<";
+        } else if constexpr (std::same_as<Order, std::less_equal<>>) {
+            return "<=";
+        } else if constexpr (std::same_as<Order, std::greater<>>) {
+            return ">";
+        } else if constexpr (std::same_as<Order, std::greater_equal<>>) {
+            return ">=";
+        } else {
+            static_assert(sizeof(Order) == 0, "no symbol for this order");
+        }
+    }
+
+    friend std::ostream& operator<<(std::ostream& os, const ordered_comparison& comparison) {
+        return os << comparison.lhs << ' ' << symbol() << ' ' << comparison.rhs;
+    }
 };
 
 /// `std::isfinite(value)`. Ordering alone admits infinity, since `inf >= 0` holds.
 struct finite_comparison {
     double value;
+
+    double tolerance_needed() const;
+
+    friend std::ostream& operator<<(std::ostream& os, const finite_comparison& comparison);
 };
-
-template <std::relation<double, double> Order>
-double tolerance_needed(const ordered_comparison<Order>& comparison) {
-    return Order{}(comparison.lhs, comparison.rhs) ? 0.0 : std::numeric_limits<double>::infinity();
-}
-
-double tolerance_needed(const finite_comparison& comparison);
 
 // Where a check happens.
 
@@ -215,6 +245,8 @@ double tolerance_needed(const finite_comparison& comparison);
 struct at_point {
     std::size_t index;
     arc_length s;
+
+    friend std::ostream& operator<<(std::ostream& os, const at_point& where);
 };
 
 /// The step from integration point `from` to the next.
@@ -222,12 +254,16 @@ struct across_step {
     std::size_t from;
     arc_length s_from;
     arc_length s_to;
+
+    friend std::ostream& operator<<(std::ostream& os, const across_step& where);
 };
 
 /// One joint at one sample.
 struct at_sample_joint {
     trajectory::seconds t;
     std::size_t joint;
+
+    friend std::ostream& operator<<(std::ostream& os, const at_sample_joint& where);
 };
 
 /// One joint across two consecutive samples.
@@ -235,6 +271,8 @@ struct across_samples_joint {
     trajectory::seconds t_from;
     trajectory::seconds t_to;
     std::size_t joint;
+
+    friend std::ostream& operator<<(std::ostream& os, const across_samples_joint& where);
 };
 
 /// One comparison at one place.
@@ -242,47 +280,16 @@ template <typename Where, typename Comparison>
 struct check {
     Where where;
     Comparison comparison;
-};
 
-// Printing, for failure messages.
-
-std::ostream& operator<<(std::ostream& os, const limit_comparison& comparison);
-std::ostream& operator<<(std::ostream& os, const band_comparison& comparison);
-std::ostream& operator<<(std::ostream& os, const close_comparison& comparison);
-std::ostream& operator<<(std::ostream& os, const finite_comparison& comparison);
-
-constexpr std::string_view order_symbol(std::less<>) noexcept {
-    return "<";
-}
-constexpr std::string_view order_symbol(std::less_equal<>) noexcept {
-    return "<=";
-}
-constexpr std::string_view order_symbol(std::greater<>) noexcept {
-    return ">";
-}
-constexpr std::string_view order_symbol(std::greater_equal<>) noexcept {
-    return ">=";
-}
-
-template <std::relation<double, double> Order>
-std::ostream& operator<<(std::ostream& os, const ordered_comparison<Order>& comparison) {
-    return os << comparison.lhs << ' ' << order_symbol(Order{}) << ' ' << comparison.rhs;
-}
-
-std::ostream& operator<<(std::ostream& os, const at_point& where);
-std::ostream& operator<<(std::ostream& os, const across_step& where);
-std::ostream& operator<<(std::ostream& os, const at_sample_joint& where);
-std::ostream& operator<<(std::ostream& os, const across_samples_joint& where);
-
-template <typename Where, typename Comparison>
-std::ostream& operator<<(std::ostream& os, const check<Where, Comparison>& c) {
-    os << c.where << ": " << c.comparison;
-    // An exact check needs either no tolerance or no finite one, and saying so adds nothing.
-    if (const auto needed = tolerance_needed(c.comparison); needed > 0.0 && std::isfinite(needed)) {
-        os << " (needs " << needed << "%)";
+    friend std::ostream& operator<<(std::ostream& os, const check& c) {
+        os << c.where << ": " << c.comparison;
+        // An exact check needs either no tolerance or no finite one, and saying so adds nothing.
+        if (const auto needed = c.comparison.tolerance_needed(); needed > 0.0 && std::isfinite(needed)) {
+            os << " (needs " << needed << "%)";
+        }
+        return os;
     }
-    return os;
-}
+};
 
 /// The tolerances, in percent, a criterion is held to. Desired is what the code should meet. Required, when
 /// present, is what a test needs until it can, together with how many checks are expected to exceed desired
@@ -295,6 +302,59 @@ struct tolerances {
 
     double desired = 0.0;
     std::optional<struct required> required = std::nullopt;
+};
+
+/// The decision about measurements held to tolerances: what judging found wrong, if anything, and the required
+/// tolerance that would mitigate it. A verdict is true when nothing is wrong. Judging is pure, so its rules can
+/// be tested directly; reporting a verdict as a test failure is a separate step.
+struct verdict {
+    enum problem {
+        k_required_not_above_desired,
+        k_beyond_desired,
+        k_beyond_required,
+        k_required_no_longer_needed,
+        k_required_too_loose,
+        k_more_violations_than_expected,
+        k_far_fewer_violations_than_expected,
+        k_inconsistent_measurement,
+    };
+
+    /// How far a required tolerance may sit above the tolerance actually needed. Let `needed` be the
+    /// tolerance, in percent, that the criterion's worst check needs: its tolerance_needed(). A criterion with
+    /// a required tolerance R passes only while `needed <= R <= k_window * needed`. Both ends are tolerances;
+    /// the constant scales the needed tolerance. Above the window, `needed` is beyond R; below it, R is too
+    /// loose and would hide an improvement. Expected violation counts get the same window, plus two.
+    ///
+    /// So the window is relative to `needed`, not a band in percentage points. A mitigation sits at its
+    /// geometric middle (see mitigation_for), which at 1.5 lets `needed` drift by about 22% up or 18% down
+    /// before the criterion fails again. With `needed` at 5%, R may be anywhere from 5% to 7.5%, the
+    /// mitigation is an R of 6.1%, and it stays quiet while `needed` is between about 4.07% and 6.1%. With
+    /// `needed` at 213%, the same mitigation stays quiet from roughly 173% to 260%.
+    ///
+    /// The value trades noise against sensitivity. Smaller, and the drift between unrelated commits, build
+    /// configurations and platforms fires the ratchet for nothing; larger, and real regressions and
+    /// improvements pass unnoticed. 1.5 is provisional: it should be chosen from how much worst cases actually
+    /// differ across configurations, once the converted overrides measure that.
+    static constexpr double k_window = 1.5;
+
+    /// The required tolerance at the middle of the window for these measurements, its percent rounded to two
+    /// significant figures. Absent when the worst check needs no finite tolerance.
+    static std::optional<struct tolerances::required> mitigation_for(double worst_needed_percent, std::size_t violations);
+
+    /// The verdict on measurements held to tolerances. `worst_needed_percent` is absent when nothing was checked.
+    static verdict on(const tolerances& held_to, std::optional<double> worst_needed_percent, std::size_t violations);
+
+    explicit operator bool() const noexcept {
+        return problems.empty();
+    }
+
+    std::vector<problem> problems;
+    std::optional<struct tolerances::required> mitigation;
+
+    friend std::ostream& operator<<(std::ostream& os, problem p);
+
+   private:
+    verdict() = default;
 };
 
 /// Every check of one category over a trajectory, under a name for failure messages. A check is a violation
@@ -315,14 +375,14 @@ class criterion {
     }
 
     void add(const Where& where, const Comparison& comparison) {
-        const auto needed = tolerance_needed(comparison);
+        const auto needed = comparison.tolerance_needed();
         if (needed > tolerances_.desired) {
             ++violations_;
             if (!first_violation_) {
                 first_violation_.emplace(check_type{where, comparison});
             }
         }
-        if (!worst_ || needed > tolerance_needed(worst_->comparison)) {
+        if (!worst_ || needed > worst_->comparison.tolerance_needed()) {
             worst_.emplace(check_type{where, comparison});
         }
     }
@@ -337,6 +397,10 @@ class criterion {
 
     const std::optional<check_type>& worst() const noexcept {
         return worst_;
+    }
+
+    verdict judge() const {
+        return verdict::on(tolerances_, worst_ ? std::optional<double>{worst_->comparison.tolerance_needed()} : std::nullopt, violations_);
     }
 
    private:

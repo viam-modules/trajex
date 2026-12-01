@@ -57,18 +57,47 @@ constexpr bool k_log_met_expectations = false;
 
 constexpr auto k_no_finite_tolerance = std::numeric_limits<double>::infinity();
 
-// One assertion per criterion, made after the loop that filled it, so a passing run formats nothing.
+// One assertion per failing verdict, so a passing run formats nothing.
 template <typename Where, typename Comparison>
-void verify(const criterion<Where, Comparison>& c) {
-    if (c.violations() == 0) {
+void report(const criterion<Where, Comparison>& c, const verdict& v) {
+    if (v) {
         return;
     }
-    // Formatted here rather than streamed into BOOST_ERROR, which would print the threshold at its own
+
+    // Formatted here rather than streamed into BOOST_ERROR, which would print bare doubles at its own
     // precision and everything else at the stream's.
     std::ostringstream message;
-    message << std::setprecision(10) << c.name() << ": " << c.violations() << " violations beyond " << c.tolerances().desired << "%; first "
-            << *c.first_violation() << "; worst " << *c.worst();
+    message << std::setprecision(10) << c.name() << ": ";
+    for (std::size_t i = 0; i < v.problems.size(); ++i) {
+        message << (i == 0 ? "" : ", ") << v.problems[i];
+    }
+
+    const auto& held_to = c.tolerances();
+    message << ". Desired " << held_to.desired << "%";
+    if (held_to.required) {
+        message << ", required " << held_to.required->percent << "% with " << held_to.required->violations << " violations";
+    }
+    message << "; measured " << c.violations() << " violations";
+    if (c.worst()) {
+        message << ", worst needing " << c.worst()->comparison.tolerance_needed() << "%";
+    }
+
+    if (v.mitigation) {
+        message << ". Mitigate with required " << v.mitigation->percent << "% and " << v.mitigation->violations << " violations";
+    }
+
+    if (c.first_violation()) {
+        message << ". First violation " << *c.first_violation();
+    }
+    if (c.worst()) {
+        message << "; worst " << *c.worst();
+    }
     BOOST_ERROR(message.str());
+}
+
+template <typename Where, typename Comparison>
+void verify(const criterion<Where, Comparison>& c) {
+    report(c, c.judge());
 }
 
 // Each call in the fold resolves to the single-criterion overload above, which is more specialized.
@@ -541,8 +570,7 @@ void expectation_observer::on_trajectory_extended(const trajectory& traj, splice
     }
 }
 
-double tolerance_needed(const limit_comparison& comparison) {
-    const auto [value, limit] = comparison;
+double limit_comparison::tolerance_needed() const {
     if (std::isnan(value) || std::isnan(limit)) {
         return k_no_finite_tolerance;
     }
@@ -555,8 +583,7 @@ double tolerance_needed(const limit_comparison& comparison) {
     return ((value / limit) - 1.0) * 100.0;
 }
 
-double tolerance_needed(const band_comparison& comparison) {
-    const auto [value, lower, upper] = comparison;
+double band_comparison::tolerance_needed() const {
     if (std::isnan(value) || std::isnan(lower) || std::isnan(upper)) {
         return k_no_finite_tolerance;
     }
@@ -571,8 +598,7 @@ double tolerance_needed(const band_comparison& comparison) {
     return (excess / scale) * 100.0;
 }
 
-double tolerance_needed(const close_comparison& comparison) {
-    const auto [a, b] = comparison;
+double close_comparison::tolerance_needed() const {
     if (!std::isfinite(a) || !std::isfinite(b)) {
         return k_no_finite_tolerance;
     }
@@ -587,8 +613,89 @@ double tolerance_needed(const close_comparison& comparison) {
     return (difference / smaller) * 100.0;
 }
 
-double tolerance_needed(const finite_comparison& comparison) {
-    return std::isfinite(comparison.value) ? 0.0 : k_no_finite_tolerance;
+double finite_comparison::tolerance_needed() const {
+    return std::isfinite(value) ? 0.0 : k_no_finite_tolerance;
+}
+
+std::ostream& operator<<(std::ostream& os, verdict::problem p) {
+    switch (p) {
+        case verdict::k_required_not_above_desired:
+            return os << "required tolerance is not above desired";
+        case verdict::k_beyond_desired:
+            return os << "beyond desired tolerance";
+        case verdict::k_beyond_required:
+            return os << "beyond required tolerance";
+        case verdict::k_required_no_longer_needed:
+            return os << "required tolerance no longer needed";
+        case verdict::k_required_too_loose:
+            return os << "required tolerance too loose";
+        case verdict::k_more_violations_than_expected:
+            return os << "more violations than expected";
+        case verdict::k_far_fewer_violations_than_expected:
+            return os << "far fewer violations than expected";
+        case verdict::k_inconsistent_measurement:
+            return os << "worst check and violation count disagree";
+    }
+    return os << "unknown verdict problem";
+}
+
+std::optional<struct tolerances::required> verdict::mitigation_for(double worst_needed_percent, std::size_t violations) {
+    // A required tolerance of c times the needed tolerance leaves room for the needed tolerance to grow by a
+    // factor of c before it exceeds the requirement, and to shrink by a factor of k_window / c before the
+    // requirement is more than k_window times it and so too loose. The window is a ratio, so room is a ratio
+    // too, and the two are equal at c = sqrt(k_window). That holds for any k_window, so it stays balanced if
+    // the window changes. The violation count is centered the same way, with one more to keep it off zero.
+    const auto middle = std::sqrt(k_window) * worst_needed_percent;
+    if (!std::isfinite(middle) || !(middle > 0.0)) {
+        return std::nullopt;
+    }
+    const auto unit = std::pow(10.0, std::floor(std::log10(middle)) - 1.0);
+    return {{.percent = std::round(middle / unit) * unit,
+             .violations = static_cast<std::size_t>(std::ceil(std::sqrt(k_window) * static_cast<double>(violations))) + 1}};
+}
+
+verdict verdict::on(const tolerances& held_to, std::optional<double> worst_needed_percent, std::size_t violations) {
+    verdict v;
+
+    // With required at or below desired, none of the rules below mean anything.
+    if (held_to.required && !(held_to.required->percent > held_to.desired)) {
+        v.problems.push_back(k_required_not_above_desired);
+        return v;
+    }
+
+    // Two measurements of one fact, which a criterion keeps in step. If they ever disagree, nothing judged from
+    // either can be trusted.
+    const auto within_desired = !worst_needed_percent || *worst_needed_percent <= held_to.desired;
+    if (within_desired != (violations == 0)) {
+        v.problems.push_back(k_inconsistent_measurement);
+        return v;
+    }
+
+    if (!held_to.required) {
+        if (!within_desired) {
+            v.problems.push_back(k_beyond_desired);
+        }
+    } else if (within_desired) {
+        v.problems.push_back(k_required_no_longer_needed);
+        return v;
+    } else {
+        const auto& required = *held_to.required;
+        if (*worst_needed_percent > required.percent) {
+            v.problems.push_back(k_beyond_required);
+        } else if (required.percent > k_window * *worst_needed_percent) {
+            v.problems.push_back(k_required_too_loose);
+        }
+        if (violations > required.violations) {
+            v.problems.push_back(k_more_violations_than_expected);
+        } else if (static_cast<double>(required.violations) > (k_window * static_cast<double>(violations)) + 2.0) {
+            v.problems.push_back(k_far_fewer_violations_than_expected);
+        }
+    }
+
+    if (!v.problems.empty()) {
+        v.mitigation = mitigation_for(*worst_needed_percent, violations);
+    }
+    return v;
 }
 
 std::ostream& operator<<(std::ostream& os, const limit_comparison& comparison) {
