@@ -471,6 +471,21 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_281279c7_95c23110_trajectory_generation, 
         "njsanding-viam_capture_tag=281279c7-c5b2-4886-b133-3df6b6c1fea1_95c23110-2927-4e8b-ac51-d8da42e36ff6_arm.trajex-totg-replay.json");
 }
 
+// Two arcs meet at s 31.8725 with continuous tangents, and the second is 23 times as curved as the
+// first (1689 against 74.4), so the acceleration limit curve falls by a factor of 4.8 across the
+// boundary. The switching point search returns a nondifferentiable extremum of the first arc's curve
+// 5.8e-7 short of the boundary, at s_dot 0.23511. Forward integration from it is re-ended on the
+// boundary at the same s_dot and hits the second arc's curve there, at 0.04904. The next switching
+// point is the one it started from, and generation fails because forward integration made no progress.
+//
+// TODO(RSDK-13890): Enable once a switching point near a boundary is judged against the curve on the
+// far side of it as well. This is the switching point search reaching the boundary blind spot that
+// 0fb4d71c and RSDK-14913 reach through breach detection and the Eq. 40 escape search.
+BOOST_AUTO_TEST_CASE(RSDK_13890_extremum_short_of_arc_boundary_c77c8e8e, *boost::unit_test::disabled()) {
+    generate_trajectory_from_replay_file(
+        "viam_capture_tag=c77c8e8e-d3be-4a3c-9934-88dbd0d20cfc_55ec861e-803c-4c79-bc0f-fdd10f7d1748_arm.trajex-totg-replay.json");
+}
+
 // A 179.8 degree stroke reversal is blended by an arc of radius 1.4e-5, just under the curvature cap,
 // and the acceleration limit curve across it is about 0.0093. Forward integration hits that curve
 // inside the arc, and the velocity switching point search returns an escape exactly on the arc's exit,
