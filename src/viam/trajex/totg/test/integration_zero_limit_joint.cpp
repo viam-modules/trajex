@@ -49,7 +49,7 @@ xmatrix<> waypoints_joint2_moving() {
 trajectory run_zero_limit_success(const xmatrix<>& waypoints, const xvector<>& max_vel, const xvector<>& max_acc) {
     trajectory_test_fixture fix{3};
     // TODO(RSDK-12981): Tolerances, etc.
-    fix.validation_tolerance_percent *= 9;
+    fix.validation = validation_tolerances::uniform({.desired = 9 * k_default_validation_tolerance_percent});
     fix.set_waypoints_rad(waypoints)
         .set_max_velocity(max_vel)
         .set_max_acceleration(max_acc)

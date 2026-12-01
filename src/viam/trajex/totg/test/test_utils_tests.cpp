@@ -172,6 +172,8 @@ BOOST_AUTO_TEST_CASE(nothing_added) {
     BOOST_TEST(c.violations() == 0U);
     BOOST_TEST(!c.first_violation().has_value());
     BOOST_TEST(!c.worst().has_value());
+    BOOST_TEST(!c.evidence().worst_needed_percent.has_value());
+    BOOST_TEST(c.evidence().violations == 0U);
 }
 
 BOOST_AUTO_TEST_CASE(holds_its_tolerances) {
@@ -188,6 +190,20 @@ BOOST_AUTO_TEST_CASE(holds_its_tolerances) {
     BOOST_REQUIRE(relaxed.tolerances().required.has_value());
     BOOST_TEST(relaxed.tolerances().required->percent == 220.0);
     BOOST_TEST(relaxed.tolerances().required->violations == 14U);
+}
+
+BOOST_AUTO_TEST_CASE(disabled_passes_everything) {
+    // No check needs more than infinite tolerance, NaN and infinite operands included, so nothing is a
+    // violation and the verdict passes, though the worst check is still kept.
+    point_limit_criterion c{"disabled", tolerances::disabled()};
+    c.add(point(0), needing(1000.0));
+    c.add(point(1), limit_comparison{.value = k_infinity, .limit = 1.0});
+    c.add(point(2), limit_comparison{.value = k_nan, .limit = 1.0});
+    BOOST_TEST(c.violations() == 0U);
+    BOOST_TEST(!c.first_violation().has_value());
+    BOOST_REQUIRE(c.worst().has_value());
+    BOOST_TEST(c.worst()->where.index == 1U);
+    BOOST_TEST(static_cast<bool>(c.judge()));
 }
 
 BOOST_AUTO_TEST_CASE(worst_is_kept_when_nothing_violates) {
@@ -215,6 +231,8 @@ BOOST_AUTO_TEST_CASE(counts_violations_and_keeps_the_first_violation_and_the_wor
     BOOST_REQUIRE(c.worst().has_value());
     BOOST_TEST(c.worst()->where.index == 3U);
     BOOST_TEST(c.worst()->comparison.tolerance_needed() == 300.0);
+    BOOST_TEST((c.evidence().worst_needed_percent == std::optional<double>{300.0}));
+    BOOST_TEST(c.evidence().violations == 4U);
 }
 
 BOOST_AUTO_TEST_CASE(nan_is_the_worst_check) {
@@ -263,67 +281,78 @@ BOOST_AUTO_TEST_CASE(mitigation_is_inside_the_window_at_every_scale) {
 }
 
 BOOST_AUTO_TEST_CASE(without_required) {
-    check_problems(verdict::on(tolerances{.desired = 0.1}, 0.05, 0), {});
-    check_problems(verdict::on(tolerances{.desired = 0.1}, std::nullopt, 0), {});
+    check_problems(verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 0.05, .violations = 0}), {});
+    check_problems(verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = std::nullopt, .violations = 0}), {});
 
-    const auto beyond = verdict::on(tolerances{.desired = 0.1}, 213.4, 14);
+    const auto beyond = verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 213.4, .violations = 14});
     check_problems(beyond, {verdict::k_beyond_desired});
     BOOST_REQUIRE(beyond.mitigation.has_value());
     BOOST_TEST(beyond.mitigation->percent == 260.0);
     BOOST_TEST(beyond.mitigation->violations == 19U);
 
     // A desired tolerance below the default is held to just the same.
-    check_problems(verdict::on(tolerances{.desired = 0.001}, 0.0005, 0), {});
-    check_problems(verdict::on(tolerances{.desired = 0.001}, 0.002, 1), {verdict::k_beyond_desired});
+    check_problems(verdict::render(tolerances{.desired = 0.001}, {.worst_needed_percent = 0.0005, .violations = 0}), {});
+    check_problems(verdict::render(tolerances{.desired = 0.001}, {.worst_needed_percent = 0.002, .violations = 1}),
+                   {verdict::k_beyond_desired});
 }
 
 BOOST_AUTO_TEST_CASE(required_must_be_above_desired) {
-    check_problems(verdict::on(relaxed(1.0, 1.0, 3), 0.5, 0), {verdict::k_required_not_above_desired});
-    check_problems(verdict::on(relaxed(1.0, 0.5, 3), 0.75, 3), {verdict::k_required_not_above_desired});
+    check_problems(verdict::render(relaxed(1.0, 1.0, 3), {.worst_needed_percent = 0.5, .violations = 0}),
+                   {verdict::k_required_not_above_desired});
+    check_problems(verdict::render(relaxed(1.0, 0.5, 3), {.worst_needed_percent = 0.75, .violations = 3}),
+                   {verdict::k_required_not_above_desired});
 }
 
 BOOST_AUTO_TEST_CASE(required_within_its_window_passes) {
-    const auto v = verdict::on(relaxed(0.1, 220.0, 14), 213.4, 14);
+    const auto v = verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 14});
     check_problems(v, {});
     BOOST_TEST(!v.mitigation.has_value());
 }
 
 BOOST_AUTO_TEST_CASE(beyond_required_is_mitigated) {
-    const auto v = verdict::on(relaxed(0.1, 220.0, 14), 230.0, 14);
+    const auto v = verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 230.0, .violations = 14});
     check_problems(v, {verdict::k_beyond_required});
     BOOST_TEST(v.mitigation.has_value());
 }
 
 BOOST_AUTO_TEST_CASE(required_window_edges) {
-    check_problems(verdict::on(relaxed(0.1, 150.0, 10), 100.0, 10), {});
-    check_problems(verdict::on(relaxed(0.1, 150.0001, 10), 100.0, 10), {verdict::k_required_too_loose});
-    check_problems(verdict::on(relaxed(0.1, 100.0, 10), 100.0, 10), {});
-    check_problems(verdict::on(relaxed(0.1, 99.9999, 10), 100.0, 10), {verdict::k_beyond_required});
+    check_problems(verdict::render(relaxed(0.1, 150.0, 10), {.worst_needed_percent = 100.0, .violations = 10}), {});
+    check_problems(verdict::render(relaxed(0.1, 150.0001, 10), {.worst_needed_percent = 100.0, .violations = 10}),
+                   {verdict::k_required_too_loose});
+    check_problems(verdict::render(relaxed(0.1, 100.0, 10), {.worst_needed_percent = 100.0, .violations = 10}), {});
+    check_problems(verdict::render(relaxed(0.1, 99.9999, 10), {.worst_needed_percent = 100.0, .violations = 10}),
+                   {verdict::k_beyond_required});
 }
 
 BOOST_AUTO_TEST_CASE(violation_count_window_edges) {
-    check_problems(verdict::on(relaxed(0.1, 220.0, 14), 213.4, 14), {});
-    check_problems(verdict::on(relaxed(0.1, 220.0, 14), 213.4, 15), {verdict::k_more_violations_than_expected});
-    check_problems(verdict::on(relaxed(0.1, 220.0, 14), 213.4, 8), {});  // 14 <= 1.5 * 8 + 2
-    check_problems(verdict::on(relaxed(0.1, 220.0, 14), 213.4, 7), {verdict::k_far_fewer_violations_than_expected});
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 14}), {});
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 15}),
+                   {verdict::k_more_violations_than_expected});
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 8}), {});  // 14 <= 1.5 * 8 + 2
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 7}),
+                   {verdict::k_far_fewer_violations_than_expected});
 }
 
 BOOST_AUTO_TEST_CASE(several_problems_at_once) {
-    check_problems(verdict::on(relaxed(0.1, 1000.0, 50), 213.4, 14),
+    check_problems(verdict::render(relaxed(0.1, 1000.0, 50), {.worst_needed_percent = 213.4, .violations = 14}),
                    {verdict::k_required_too_loose, verdict::k_far_fewer_violations_than_expected});
-    check_problems(verdict::on(relaxed(0.1, 200.0, 10), 213.4, 14), {verdict::k_beyond_required, verdict::k_more_violations_than_expected});
+    check_problems(verdict::render(relaxed(0.1, 200.0, 10), {.worst_needed_percent = 213.4, .violations = 14}),
+                   {verdict::k_beyond_required, verdict::k_more_violations_than_expected});
 }
 
 BOOST_AUTO_TEST_CASE(required_is_no_longer_needed_within_desired) {
-    const auto v = verdict::on(relaxed(0.1, 220.0, 14), 0.05, 0);
+    const auto v = verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 0.05, .violations = 0});
     check_problems(v, {verdict::k_required_no_longer_needed});
     BOOST_TEST(!v.mitigation.has_value());
-    check_problems(verdict::on(relaxed(0.1, 220.0, 14), std::nullopt, 0), {verdict::k_required_no_longer_needed});
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = std::nullopt, .violations = 0}),
+                   {verdict::k_required_no_longer_needed});
 }
 
 BOOST_AUTO_TEST_CASE(inconsistent_measurements_are_reported_alone) {
-    check_problems(verdict::on(tolerances{.desired = 0.1}, 5.0, 0), {verdict::k_inconsistent_measurement});
-    check_problems(verdict::on(relaxed(0.1, 220.0, 14), 0.05, 3), {verdict::k_inconsistent_measurement});
+    check_problems(verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 5.0, .violations = 0}),
+                   {verdict::k_inconsistent_measurement});
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 0.05, .violations = 3}),
+                   {verdict::k_inconsistent_measurement});
 }
 
 BOOST_AUTO_TEST_CASE(a_criterion_judges_itself) {

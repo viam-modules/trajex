@@ -163,7 +163,7 @@ trajectory_test_fixture make_random_fixture(uint64_t seed,
     fixture.path_opts.set_min_blend_curvature(min_blend_curvature).set_max_blend_curvature(max_blend_curvature);
 
     // TODO(RSDK-12981): add joint kinematic validation here once backward integration correctness is resolved.
-    fixture.validation_tolerance_percent = k_random_test_initial_tolerance;
+    fixture.validation = validation_tolerances::uniform({.desired = k_random_test_initial_tolerance});
 
     if (setup_fn.has_value()) {
         (*setup_fn)(fixture);

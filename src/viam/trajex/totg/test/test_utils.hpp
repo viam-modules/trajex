@@ -300,6 +300,12 @@ struct tolerances {
         std::size_t violations;
     };
 
+    /// Tolerances nothing can exceed, since no check needs more than infinite tolerance, so the criterion
+    /// always passes. For debugging, not for commits.
+    static tolerances disabled() noexcept {
+        return {.desired = std::numeric_limits<double>::infinity()};
+    }
+
     double desired = 0.0;
     std::optional<struct required> required = std::nullopt;
 };
@@ -341,8 +347,15 @@ struct verdict {
     /// significant figures. Absent when the worst check needs no finite tolerance.
     static std::optional<struct tolerances::required> mitigation_for(double worst_needed_percent, std::size_t violations);
 
-    /// The verdict on measurements held to tolerances. `worst_needed_percent` is absent when nothing was checked.
-    static verdict on(const tolerances& held_to, std::optional<double> worst_needed_percent, std::size_t violations);
+    /// What a verdict is rendered on: the tolerance the worst check needed, absent when nothing was checked,
+    /// and how many checks exceeded desired.
+    struct evidence {
+        std::optional<double> worst_needed_percent;
+        std::size_t violations;
+    };
+
+    /// The verdict on evidence held to tolerances.
+    static verdict render(const tolerances& tolerances, const evidence& evidence);
 
     explicit operator bool() const noexcept {
         return problems.empty();
@@ -399,8 +412,13 @@ class criterion {
         return worst_;
     }
 
+    verdict::evidence evidence() const {
+        return {.worst_needed_percent = worst_ ? std::optional<double>{worst_->comparison.tolerance_needed()} : std::nullopt,
+                .violations = violations_};
+    }
+
     verdict judge() const {
-        return verdict::on(tolerances_, worst_ ? std::optional<double>{worst_->comparison.tolerance_needed()} : std::nullopt, violations_);
+        return verdict::render(tolerances_, evidence());
     }
 
    private:
@@ -411,8 +429,27 @@ class criterion {
     std::optional<check_type> worst_;
 };
 
+/// The desired tolerance, in percent, the validators hold each category to unless a test says otherwise.
+constexpr double k_default_validation_tolerance_percent = 0.1;
+
+/// The tolerances of every category the validators measure in percent. A test names only the categories it
+/// overrides; the rest keep the default desired tolerance. Exact checks have no member: they are never
+/// relaxed.
+struct validation_tolerances {
+    /// The same tolerances for every category.
+    static validation_tolerances uniform(const tolerances& tolerances);
+
+    tolerances phase_plane_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances position_consistency = {.desired = k_default_validation_tolerance_percent};
+    tolerances velocity_consistency = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent};
+};
+
 /// Validates fundamental trajectory invariants.
-void validate_trajectory_invariants(const trajectory& traj, double tolerance_percent = 0.1);
+void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances = {});
 
 /// Validates joint-space kinematic bounds across a dense sampling of the trajectory.
 ///
@@ -426,7 +463,7 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
 void validate_joint_kinematics(const trajectory& traj,
                                const xvector<>& max_velocity,
                                const xvector<>& max_acceleration,
-                               double tolerance_percent = 0.1);
+                               const validation_tolerances& tolerances = {});
 
 /// Test fixture for trajectory integration tests.
 struct trajectory_test_fixture {
@@ -434,7 +471,7 @@ struct trajectory_test_fixture {
     trajectory::options traj_opts;
     std::shared_ptr<expectation_observer> expectation_observer_;
     composite_integration_observer composite_observer_;
-    double validation_tolerance_percent = 0.1;
+    validation_tolerances validation;
     size_t dof_;
     xmatrix<> waypoints_;
 

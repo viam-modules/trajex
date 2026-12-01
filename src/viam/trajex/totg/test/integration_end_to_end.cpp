@@ -417,7 +417,7 @@ BOOST_AUTO_TEST_CASE(RSDK_12979_nondifferentiable_switching_point_requires_zero_
 
     // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
     // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 2;
+    fixture.validation = validation_tolerances::uniform({.desired = 2 * k_default_validation_tolerance_percent});
 
     // Very high velocity limits (essentially unconstrained)
     // Very low acceleration limits (the actual constraint)
@@ -507,7 +507,7 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
 
     // NOTE: Using relaxed tolerance due to known acceleration bound violations
     // in some integration points for trajectories with reversals (likely RSDK-12981).
-    f.validation_tolerance_percent *= 8;
+    f.validation = validation_tolerances::uniform({.desired = 8 * k_default_validation_tolerance_percent});
 
     f.set_waypoints_deg(get_spiral_rectangle_waypoints_deg())
         .set_max_velocity(profile.max_velocity)

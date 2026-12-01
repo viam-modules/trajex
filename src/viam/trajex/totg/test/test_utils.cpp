@@ -72,10 +72,10 @@ void report(const criterion<Where, Comparison>& c, const verdict& v) {
         message << (i == 0 ? "" : ", ") << v.problems[i];
     }
 
-    const auto& held_to = c.tolerances();
-    message << ". Desired " << held_to.desired << "%";
-    if (held_to.required) {
-        message << ", required " << held_to.required->percent << "% with " << held_to.required->violations << " violations";
+    const auto& tolerances = c.tolerances();
+    message << ". Desired " << tolerances.desired << "%";
+    if (tolerances.required) {
+        message << ", required " << tolerances.required->percent << "% with " << tolerances.required->violations << " violations";
     }
     message << "; measured " << c.violations() << " violations";
     if (c.worst()) {
@@ -654,24 +654,25 @@ std::optional<struct tolerances::required> verdict::mitigation_for(double worst_
              .violations = static_cast<std::size_t>(std::ceil(std::sqrt(k_window) * static_cast<double>(violations))) + 1}};
 }
 
-verdict verdict::on(const tolerances& held_to, std::optional<double> worst_needed_percent, std::size_t violations) {
+verdict verdict::render(const tolerances& tolerances, const evidence& evidence) {
+    const auto& [worst_needed_percent, violations] = evidence;
     verdict v;
 
     // With required at or below desired, none of the rules below mean anything.
-    if (held_to.required && !(held_to.required->percent > held_to.desired)) {
+    if (tolerances.required && !(tolerances.required->percent > tolerances.desired)) {
         v.problems.push_back(k_required_not_above_desired);
         return v;
     }
 
     // Two measurements of one fact, which a criterion keeps in step. If they ever disagree, nothing judged from
     // either can be trusted.
-    const auto within_desired = !worst_needed_percent || *worst_needed_percent <= held_to.desired;
+    const auto within_desired = !worst_needed_percent || *worst_needed_percent <= tolerances.desired;
     if (within_desired != (violations == 0)) {
         v.problems.push_back(k_inconsistent_measurement);
         return v;
     }
 
-    if (!held_to.required) {
+    if (!tolerances.required) {
         if (!within_desired) {
             v.problems.push_back(k_beyond_desired);
         }
@@ -679,7 +680,7 @@ verdict verdict::on(const tolerances& held_to, std::optional<double> worst_neede
         v.problems.push_back(k_required_no_longer_needed);
         return v;
     } else {
-        const auto& required = *held_to.required;
+        const auto& required = *tolerances.required;
         if (*worst_needed_percent > required.percent) {
             v.problems.push_back(k_beyond_required);
         } else if (required.percent > k_window * *worst_needed_percent) {
@@ -731,7 +732,19 @@ std::ostream& operator<<(std::ostream& os, const across_samples_joint& where) {
     return os << "joint " << where.joint << " at t=" << where.t_from.count() << " -> " << where.t_to.count();
 }
 
-void validate_trajectory_invariants(const trajectory& traj, double tolerance_percent) {
+validation_tolerances validation_tolerances::uniform(const tolerances& tolerances) {
+    return {
+        .phase_plane_velocity = tolerances,
+        .phase_plane_acceleration = tolerances,
+        .position_consistency = tolerances,
+        .velocity_consistency = tolerances,
+        .joint_velocity = tolerances,
+        .joint_acceleration = tolerances,
+        .finite_difference_acceleration = tolerances,
+    };
+}
+
+void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances) {
     const auto& points = traj.get_integration_points();
     const auto& p = traj.path();
 
@@ -787,8 +800,9 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         verify(time_increasing, s_increasing);
 
         // Phase plane constraints (velocity limits and acceleration bounds)
-        criterion<at_point, limit_comparison> phase_plane_velocity{"phase-plane velocity limit", {.desired = tolerance_percent}};
-        criterion<at_point, band_comparison> phase_plane_acceleration{"phase-plane acceleration bounds", {.desired = tolerance_percent}};
+        criterion<at_point, limit_comparison> phase_plane_velocity{"phase-plane velocity limit", tolerances.phase_plane_velocity};
+        criterion<at_point, band_comparison> phase_plane_acceleration{"phase-plane acceleration bounds",
+                                                                      tolerances.phase_plane_acceleration};
         auto cursor = p.create_cursor(arc_length{0.0});
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
@@ -813,8 +827,8 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
         // Starting from point i with (s, s_dot, s_ddot), constant-acceleration integration
         // should approximately reach point i+1's (s, s_dot). This checks that the stored
         // acceleration values and time steps produce the claimed trajectory.
-        criterion<across_step, close_comparison> position_consistency{"position consistency", {.desired = tolerance_percent}};
-        criterion<across_step, close_comparison> velocity_consistency{"velocity consistency", {.desired = tolerance_percent}};
+        criterion<across_step, close_comparison> position_consistency{"position consistency", tolerances.position_consistency};
+        criterion<across_step, close_comparison> velocity_consistency{"velocity consistency", tolerances.velocity_consistency};
         criterion<across_step, ordered_comparison<std::less<>>> near_zero_velocity_consistency{
             "velocity consistency near zero (absolute, 1e-9)"};
         for (size_t i = 0; i + 1 < points.size(); ++i) {
@@ -847,7 +861,7 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
 void validate_joint_kinematics(const trajectory& traj,
                                const xvector<>& max_velocity,
                                const xvector<>& max_acceleration,
-                               double tolerance_percent) {
+                               const validation_tolerances& tolerances) {
     const size_t dof = max_velocity.size();
 
     BOOST_TEST_CONTEXT("Joint-space kinematic validation") {
@@ -871,10 +885,10 @@ void validate_joint_kinematics(const trajectory& traj,
         const double sample_hz = 2.5 / traj.get_options().delta.count();
         auto sampler = uniform_sampler::quantized_for_trajectory(traj, viam::trajex::types::hertz{sample_hz});
 
-        criterion<at_sample_joint, limit_comparison> joint_velocity{"joint velocity", {.desired = tolerance_percent}};
-        criterion<at_sample_joint, limit_comparison> joint_acceleration{"joint acceleration", {.desired = tolerance_percent}};
+        criterion<at_sample_joint, limit_comparison> joint_velocity{"joint velocity", tolerances.joint_velocity};
+        criterion<at_sample_joint, limit_comparison> joint_acceleration{"joint acceleration", tolerances.joint_acceleration};
         criterion<across_samples_joint, limit_comparison> finite_difference_acceleration{"finite-difference joint acceleration",
-                                                                                         {.desired = tolerance_percent}};
+                                                                                         tolerances.finite_difference_acceleration};
         criterion<across_samples_joint, ordered_comparison<std::less_equal<>>> position_velocity_consistency{
             "joint position/velocity consistency (absolute, 10 * max_acceleration * dt)"};
 
@@ -1084,7 +1098,7 @@ trajectory trajectory_test_fixture::create_and_validate() {
 
     // Validate path length expectation
     if (expected_path_length_.has_value()) {
-        const double tol = expected_path_length_->tolerance_percent.value_or(validation_tolerance_percent);
+        const double tol = expected_path_length_->tolerance_percent.value_or(expectation_observer_->get_default_tolerance_percent());
         BOOST_TEST_CONTEXT("Path length expectation") {
             BOOST_CHECK_CLOSE(static_cast<double>(p.length()), static_cast<double>(expected_path_length_->length), tol);
         }
@@ -1164,7 +1178,7 @@ trajectory trajectory_test_fixture::create_and_validate() {
 
     // Validate trajectory-wide expectations
     if (expected_duration_.has_value()) {
-        const double tol = expected_duration_->tolerance_percent.value_or(validation_tolerance_percent);
+        const double tol = expected_duration_->tolerance_percent.value_or(expectation_observer_->get_default_tolerance_percent());
         BOOST_TEST_CONTEXT("Trajectory duration expectation") {
             BOOST_CHECK_CLOSE(traj.duration().count(), expected_duration_->duration.count(), tol);
         }
@@ -1184,10 +1198,10 @@ trajectory trajectory_test_fixture::create_and_validate() {
     validate_path_quality(traj.path(), waypoint_accumulator{waypoints_}, path_opts);
 
     // Validate trajectory invariants
-    validate_trajectory_invariants(traj, validation_tolerance_percent);
+    validate_trajectory_invariants(traj, validation);
 
     if (validate_joint_kinematics_) {
-        validate_joint_kinematics(traj, traj_opts.max_velocity, traj_opts.max_acceleration, validation_tolerance_percent);
+        validate_joint_kinematics(traj, traj_opts.max_velocity, traj_opts.max_acceleration, validation);
     }
 
     // Write JSON if enabled, after all validation so failure-only mode can check results.

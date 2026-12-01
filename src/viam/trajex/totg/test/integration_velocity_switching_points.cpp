@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE(rising_velocity_curve_no_velocity_switching_point) {
 
     // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
     // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 3;
+    fixture.validation = validation_tolerances::uniform({.desired = 3 * k_default_validation_tolerance_percent});
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.03);
 
@@ -251,7 +251,7 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_drops_finds_first_switching_point) {
 
     // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
     // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 2;
+    fixture.validation = validation_tolerances::uniform({.desired = 2 * k_default_validation_tolerance_percent});
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.03);
 
@@ -289,7 +289,7 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_escapes_wider_blends) {
 
     // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
     // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 2;
+    fixture.validation = validation_tolerances::uniform({.desired = 2 * k_default_validation_tolerance_percent});
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.05);
 
