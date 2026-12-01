@@ -301,7 +301,7 @@ struct tolerances {
     };
 
     /// Tolerances nothing can exceed, since no check needs more than infinite tolerance, so the criterion
-    /// always passes. For debugging, not for commits.
+    /// always passes.
     static tolerances disabled() noexcept {
         return {.desired = std::numeric_limits<double>::infinity()};
     }

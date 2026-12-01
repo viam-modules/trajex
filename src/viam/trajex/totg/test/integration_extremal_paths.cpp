@@ -312,7 +312,11 @@ BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
 
     // TODO(RSDK-12981): Use a very relaxed tolerance in this test since empirically we require it;
     // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation = validation_tolerances::uniform({.desired = 13 * k_default_validation_tolerance_percent});
+    fixture.validation = {
+        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1.6, .violations = 419}}},
+        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                           .required = {{.percent = 1.2, .violations = 466}}},
+    };
 
     const xvector<> max_velocity = {100.0, 100.0, 100.0, 100.0, 100.0};
     const xvector<> max_acceleration = {6, 0.75, 2, 0.5, 4};
