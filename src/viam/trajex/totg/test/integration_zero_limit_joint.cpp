@@ -86,6 +86,8 @@ BOOST_AUTO_TEST_CASE(zero_vel_limit_stationary_joint_succeeds) {
             .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.61, .violations = 24}}},
             .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                .required = {{.percent = 0.48, .violations = 27}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.67, .violations = 13}}},
         });
 }
 
@@ -106,6 +108,8 @@ BOOST_AUTO_TEST_CASE(zero_accel_limit_stationary_joint_succeeds) {
             .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1, .violations = 42}}},
             .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                .required = {{.percent = 0.76, .violations = 33}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 1.6, .violations = 54}}},
         });
 }
 
@@ -126,6 +130,8 @@ BOOST_AUTO_TEST_CASE(zero_vel_and_accel_limit_stationary_joint_succeeds) {
             .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.61, .violations = 24}}},
             .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                .required = {{.percent = 0.48, .violations = 27}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.67, .violations = 13}}},
         });
 }
 
