@@ -724,6 +724,11 @@ std::ostream& operator<<(std::ostream& os, const across_step& where) {
               << static_cast<double>(where.s_to);
 }
 
+std::ostream& operator<<(std::ostream& os, const at_point_joint& where) {
+    return os << "joint " << where.joint << (where.side == at_point_joint::k_departure ? " departing" : " arriving at")
+              << " integration point " << where.index << " at s=" << static_cast<double>(where.s);
+}
+
 std::ostream& operator<<(std::ostream& os, const at_sample_joint& where) {
     return os << "joint " << where.joint << " at t=" << where.t.count();
 }
@@ -741,6 +746,9 @@ validation_tolerances validation_tolerances::uniform(const tolerances& tolerance
         .joint_velocity = tolerances,
         .joint_acceleration = tolerances,
         .finite_difference_acceleration = tolerances,
+        .point_joint_velocity = tolerances,
+        .point_joint_acceleration_departure = tolerances,
+        .point_joint_acceleration_arrival = tolerances,
     };
 }
 
@@ -916,6 +924,68 @@ void validate_joint_kinematics(const trajectory& traj,
             prev = s;
         }
         verify(joint_velocity, joint_acceleration, finite_difference_acceleration, position_velocity_consistency);
+
+        // At integration points the joint kinematics are exact: velocity is f'(s) * s_dot and acceleration is
+        // f'(s) * s_ddot + f''(s) * s_dot^2. Steps are quantized onto segment boundaries, so many points sit
+        // exactly on one, where f'' jumps and the point has two sides. The departure side is the outgoing
+        // segment with this point's s_ddot. The arrival side is the incoming segment with the previous point's
+        // s_ddot, the acceleration that carried the trajectory here. It is checked at every point, because the
+        // acceleration chosen at one point must also hold where its step lands, but velocity is the same on
+        // both sides of a point within a segment, so its arrival side is checked only where they differ.
+        const auto& points = traj.get_integration_points();
+        const auto& p = traj.path();
+
+        using point_joint_criterion = criterion<at_point_joint, limit_comparison>;
+        auto point_joint_velocity = point_joint_criterion{"joint velocity at integration points", tolerances.point_joint_velocity};
+        auto point_joint_acceleration_departure =
+            point_joint_criterion{"joint acceleration departing integration points", tolerances.point_joint_acceleration_departure};
+        auto point_joint_acceleration_arrival =
+            point_joint_criterion{"joint acceleration arriving at integration points", tolerances.point_joint_acceleration_arrival};
+
+        auto tangent = std::vector<double>(dof);
+        auto curvature = std::vector<double>(dof);
+        auto cursor = p.create_cursor(arc_length{0.0});
+        for (size_t i = 0; i < points.size(); ++i) {
+            const auto& pt = points[i];
+            cursor.seek(pt.s);
+            const auto s_dot = static_cast<double>(pt.s_dot);
+
+            const auto add_side = [&](const path::segment::view& view,
+                                      enum at_point_joint::side side,
+                                      double s_ddot,
+                                      point_joint_criterion& acceleration,
+                                      bool check_velocity) {
+                view.tangent(pt.s, tangent);
+                view.curvature(pt.s, curvature);
+                for (size_t j = 0; j < dof; ++j) {
+                    const auto where = at_point_joint{.index = i, .s = pt.s, .joint = j, .side = side};
+                    if (check_velocity) {
+                        point_joint_velocity.add(where, {.value = std::abs(tangent[j] * s_dot), .limit = max_velocity(j)});
+                    }
+                    acceleration.add(
+                        where, {.value = std::abs((tangent[j] * s_ddot) + (curvature[j] * s_dot * s_dot)), .limit = max_acceleration(j)});
+                }
+            };
+
+            // The cursor resolves a boundary forward, so it gives the departure view, except at the end of the
+            // path, where there is no next segment to resolve to and the final segment is the arrival view.
+            const auto first = (i == 0);
+            const auto last = (i + 1 == points.size());
+            const auto view = *cursor;
+            const auto on_boundary = !last && cursor.base() != p.begin() && pt.s == view.start();
+
+            if (!last) {
+                add_side(view, at_point_joint::k_departure, static_cast<double>(pt.s_ddot), point_joint_acceleration_departure, true);
+            }
+            if (!first) {
+                add_side(on_boundary ? *std::prev(cursor.base()) : view,
+                         at_point_joint::k_arrival,
+                         static_cast<double>(points[i - 1].s_ddot),
+                         point_joint_acceleration_arrival,
+                         on_boundary || last);
+            }
+        }
+        verify(point_joint_velocity, point_joint_acceleration_departure, point_joint_acceleration_arrival);
     }
 }
 

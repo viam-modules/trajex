@@ -258,6 +258,23 @@ struct across_step {
     friend std::ostream& operator<<(std::ostream& os, const across_step& where);
 };
 
+/// One joint at an integration point, on one side of it. A point exactly on a segment boundary has two sides,
+/// since the path's second derivative jumps there: it departs on the outgoing segment and arrives on the
+/// incoming one.
+struct at_point_joint {
+    enum side {
+        k_departure,
+        k_arrival,
+    };
+
+    std::size_t index;
+    arc_length s;
+    std::size_t joint;
+    enum side side;
+
+    friend std::ostream& operator<<(std::ostream& os, const at_point_joint& where);
+};
+
 /// One joint at one sample.
 struct at_sample_joint {
     trajectory::seconds t;
@@ -446,14 +463,24 @@ struct validation_tolerances {
     tolerances joint_velocity = {.desired = k_default_validation_tolerance_percent};
     tolerances joint_acceleration = {.desired = k_default_validation_tolerance_percent};
     tolerances finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances point_joint_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances point_joint_acceleration_departure = {.desired = k_default_validation_tolerance_percent};
+    tolerances point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent};
 };
 
 /// Validates fundamental trajectory invariants.
 void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances = {});
 
-/// Validates joint-space kinematic bounds across a dense sampling of the trajectory.
+/// Validates joint-space kinematic bounds across a dense sampling of the trajectory, and exactly at its
+/// integration points.
 ///
-/// Checks:
+/// Checks at integration points:
+///   - Velocity and acceleration bounds, computed from the path's derivatives. Acceleration is checked
+///     departing each point with its own s_ddot, and arriving at it with the previous point's s_ddot, on
+///     the incoming segment where the point sits on a segment boundary. Velocity differs between the sides
+///     only at a boundary, so that is the only place its arrival side is checked
+///
+/// Checks at samples:
 ///   - Boundary conditions: zero velocity at start/end, zero acceleration at end
 ///   - Velocity and acceleration bounds at every sample
 ///   - Velocity continuity via finite differences (catches instantaneous joint-velocity jumps
