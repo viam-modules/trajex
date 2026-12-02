@@ -27,8 +27,9 @@ using viam::trajex::xvector;
 namespace {
 
 // Replays a captured trajectory generation request and validates the resulting trajectory.
-// Each caller names only the categories it overrides, tuned just low enough for that replay to
-// pass, so the overrides document the current numerical quality of each captured scenario.
+// Each caller names only the categories it overrides. The overrides record the current numerical
+// quality of each captured scenario, and a criterion fails when its override goes stale in either
+// direction.
 void generate_trajectory_from_replay_file(const std::string& filename, const validation_tolerances& tolerances = {}) {
     auto planner = viam::trajex::totg::replay_planner::create(std::filesystem::path(VIAM_TRAJEX_TEST_DATA_DIR) / filename);
 

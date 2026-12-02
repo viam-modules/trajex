@@ -1,4 +1,4 @@
-// Checks, criteria, and the judging of criteria against tolerances, for the trajectory validators
+// The checks the trajectory validators make, and the criteria that judge them against tolerances
 #pragma once
 
 #include <cmath>
@@ -20,16 +20,12 @@
 
 namespace viam::trajex::totg::test {
 
-// Checks and criteria. A check is one comparison a validator makes, at one place. A criterion accumulates
-// every check of one category over a trajectory and keeps what verifying it needs: how many checks were
-// violations, the first violation, and the worst check of all, violation or not.
+// A check is one comparison a validator makes, at one place. A criterion collects every check of one
+// category over a trajectory. It counts the violations, and keeps the first violation and the worst check.
 
-// What a check compares. Each comparison has one form, taken from the predicate the validators applied
-// before measuring, and knows the smallest tolerance, in percent, at which it passes.
-
-// Each comparison's tolerance_needed() is the smallest tolerance, in percent, at which it passes: zero when it
-// passes with no tolerance, and +inf when no finite tolerance passes it, which includes any excess over zero
-// and any NaN.
+// What a check compares. Each comparison takes its form from the predicate a validator applies. Its
+// tolerance_needed() is the smallest tolerance, in percent, at which it passes. That is zero when it passes
+// with no tolerance, and +inf when no finite tolerance passes it, as for any excess over zero or any NaN.
 
 /// `value <= limit * (1 + tolerance / 100)`. The phase-plane velocity check and every joint limit check.
 struct limit_comparison {
@@ -124,9 +120,8 @@ struct across_step {
     friend std::ostream& operator<<(std::ostream& os, const across_step& where);
 };
 
-/// One joint at an integration point, on one side of it. A point exactly on a segment boundary has two sides,
-/// since the path's second derivative jumps there: it departs on the outgoing segment and arrives on the
-/// incoming one.
+/// One joint at an integration point, on one side of it. A point exactly on a segment boundary departs on the
+/// outgoing segment and arrives on the incoming one, and the path's second derivative jumps between them.
 struct at_point_joint {
     enum side : std::uint8_t {
         k_departure,
@@ -183,8 +178,7 @@ struct tolerances {
         std::size_t violations;
     };
 
-    /// Tolerances nothing can exceed, since no check needs more than infinite tolerance, so the criterion
-    /// always passes.
+    /// Tolerances that always pass. The desired tolerance is infinite, and no check needs more than that.
     static tolerances disabled() noexcept {
         return {.desired = std::numeric_limits<double>::infinity()};
     }
@@ -193,9 +187,9 @@ struct tolerances {
     std::optional<struct required> required = std::nullopt;
 };
 
-/// The decision about measurements held to tolerances: what judging found wrong, if anything, and the required
-/// tolerance that would mitigate it. A verdict is true when nothing is wrong. Judging is pure, so its rules can
-/// be tested directly; reporting a verdict as a test failure is a separate step.
+/// What judging measurements against tolerances found wrong, if anything, and the required tolerance that
+/// would mitigate it. A verdict is true when nothing is wrong. Judging is pure, so its rules can be tested on
+/// plain numbers. Reporting a failed verdict is a separate step.
 struct verdict {
     enum problem : std::uint8_t {
         k_required_not_above_desired,
@@ -208,22 +202,23 @@ struct verdict {
         k_inconsistent_measurement,
     };
 
-    /// How far a required tolerance may sit above the tolerance actually needed. Let `needed` be the
-    /// tolerance, in percent, that the criterion's worst check needs: its tolerance_needed(). A criterion with
-    /// a required tolerance R passes only while `needed <= R <= k_window * needed`. Both ends are tolerances;
-    /// the constant scales the needed tolerance. Above the window, `needed` is beyond R; below it, R is too
-    /// loose and would hide an improvement. Expected violation counts get the same window, plus two.
+    /// How far a required tolerance may sit above the tolerance the criterion actually needs. Let `needed` be
+    /// its worst check's tolerance_needed(). A criterion with a required tolerance R passes only while
+    /// `needed <= R <= k_window * needed`. Above that window, `needed` is beyond R. Below it, R is too loose
+    /// and would hide an improvement. Expected violation counts get the same window, plus two.
     ///
-    /// So the window is relative to `needed`, not a band in percentage points. A mitigation sits at its
-    /// geometric middle (see mitigation_for), which at 1.5 lets `needed` drift by about 22% up or 18% down
-    /// before the criterion fails again. With `needed` at 5%, R may be anywhere from 5% to 7.5%, the
-    /// mitigation is an R of 6.1%, and it stays quiet while `needed` is between about 4.07% and 6.1%. With
-    /// `needed` at 213%, the same mitigation stays quiet from roughly 173% to 260%.
+    /// The window is a ratio, so it is the same width at every scale. With `needed` at 5%, R may be anywhere
+    /// from 5% to 7.5%. The mitigation is then 6.1% (see mitigation_for), which stays quiet while `needed` is
+    /// between about 4.07% and 6.1%.
     ///
-    /// The value trades noise against sensitivity. Smaller, and the drift between unrelated commits, build
-    /// configurations and platforms fires the ratchet for nothing; larger, and real regressions and
-    /// improvements pass unnoticed. 1.5 is provisional: it should be chosen from how much worst cases actually
-    /// differ across configurations, once the converted overrides measure that.
+    /// This is a tunable that trades noise against sensitivity. At 1.5 a mitigation sits at about 1.22 times
+    /// `needed`, so `needed` can rise by about 22% or fall by about 18% before the criterion fails again. That
+    /// seems about right for now. Debug and Release builds measure identically, and the drift between macOS
+    /// arm64 and Linux amd64 fits inside the window. Meanwhile a real numerical change that moved the largest
+    /// needed tolerances by factors of 0.72 and 1.37 failed criteria, while factors between 0.84 and 1.13 did
+    /// not. Lower it if drift stays this small and we want to notice smaller improvements, at the cost of
+    /// updating overrides more often. Raise it if a new platform, compiler or unrelated change starts failing
+    /// criteria for nothing.
     static constexpr double k_window = 1.5;
 
     /// The required tolerance at the middle of the window for these measurements, its percent rounded to two
@@ -237,7 +232,7 @@ struct verdict {
         std::size_t violations;
     };
 
-    /// The verdict on evidence held to tolerances.
+    /// Renders the verdict on evidence held to tolerances.
     static verdict render(const tolerances& tolerances, const evidence& evidence);
 
     explicit operator bool() const noexcept {
@@ -316,8 +311,8 @@ class criterion {
 /// Boost.Test.
 void report_failure(const std::string& message);
 
-/// The failure message for a criterion whose verdict is not true: what judging found wrong, the tolerances
-/// held to, what was measured, the mitigation if any, and the first violation and worst check.
+/// Returns the message reporting a criterion's failed verdict. It names the problems, the tolerances, what was
+/// measured, the mitigation if there is one, and the first violation and the worst check.
 template <typename Where, typename Comparison>
 std::string failure_message(const criterion<Where, Comparison>& c, const verdict& v) {
     // Formatted here rather than streamed into the framework, which would print bare doubles at its own
@@ -351,8 +346,7 @@ std::string failure_message(const criterion<Where, Comparison>& c, const verdict
     return message.str();
 }
 
-/// Judges each criterion and reports each one that fails, one failure apiece, so a passing run formats
-/// nothing.
+/// Judges each criterion and reports each one that fails. A passing run formats nothing.
 template <typename... Wheres, typename... Comparisons>
 void verify(const criterion<Wheres, Comparisons>&... criteria) {
     const auto verify_one = [](const auto& c) {

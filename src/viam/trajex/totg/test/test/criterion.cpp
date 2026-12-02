@@ -20,8 +20,8 @@ using viam::trajex::arc_length;
 constexpr auto k_infinity = std::numeric_limits<double>::infinity();
 constexpr auto k_nan = std::numeric_limits<double>::quiet_NaN();
 
-// The predicates the validators applied before measuring, copied from them. Each tolerance_needed must be the
-// smallest tolerance at which its predicate passes.
+// Each comparison's predicate, written as a check at a given tolerance. A comparison's tolerance_needed() must
+// be the smallest tolerance at which its predicate passes.
 
 bool passes(const limit_comparison& c, double tolerance_percent) {
     return c.value <= c.limit * (1.0 + tolerance_percent / 100.0);
@@ -186,7 +186,7 @@ BOOST_AUTO_TEST_CASE(nothing_added) {
 }
 
 BOOST_AUTO_TEST_CASE(holds_its_tolerances) {
-    // Exact by default: anything needing more than no tolerance at all is a violation.
+    // Exact by default, so a check that needs any tolerance at all is a violation.
     point_limit_criterion exact{"exact"};
     BOOST_TEST(exact.tolerances().desired == 0.0);
     BOOST_TEST(!exact.tolerances().required.has_value());

@@ -809,14 +809,14 @@ BOOST_AUTO_TEST_CASE(diameter_interpretation_validation) {
     BOOST_CHECK_EQUAL(p.size(), 2U);
 }
 
-// A long leg down, a short hop sideways, and a long leg back up. The waypoint at the bottom of the hop lies
-// inside the coalescing tube around the chord from the first waypoint to the third, whose diameter is the
-// linear deviation, as the end of any hop shorter than its radius does however sharp its corner, so
-// coalescing drops it. The path then runs straight for the third waypoint, a near-reversal, and the blend
-// there turns around a full blend deviation short of it. Each step keeps its own bound, but together they
-// leave the dropped waypoint further from the path than either allows: 0.084 here, against 0.08. Found by
-// random_trajectory_determinism as seed 0x3d3c164a, of which this is a reduction to two dimensions: there,
-// in six, waypoint 255 is dropped and the blend at 256 leaves it 0.087 from the path, against 0.082.
+// The waypoints make a long leg down, a short hop sideways, and a long leg back up. Coalescing checks the
+// hop's bottom waypoint against a tube around the chord from the first waypoint to the third, whose diameter
+// is the linear deviation. The end of any hop shorter than the tube's radius lies inside it, however sharp
+// the corner, so coalescing drops that waypoint. The path then runs straight for the third waypoint, a
+// near-reversal, and the blend there turns around a full blend deviation short of it. Each step keeps its own
+// bound, but together they leave the dropped waypoint 0.084 from the path, against 0.08. This is a reduction
+// to two dimensions of seed 0x3d3c164a from random_trajectory_determinism. There, in six, waypoint 255 is
+// dropped and the blend at 256 leaves it 0.087 from the path, against 0.082.
 //
 // TODO(RSDK-14990): Enable once coalescing accounts for the blends that follow it.
 BOOST_AUTO_TEST_CASE(coalescing_then_blending_misses_the_dropped_waypoint, *boost::unit_test::disabled()) {

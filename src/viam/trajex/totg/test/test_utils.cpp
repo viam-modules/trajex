@@ -705,13 +705,12 @@ void validate_joint_kinematics(const trajectory& traj,
         }
         verify(joint_velocity, joint_acceleration, finite_difference_acceleration, position_velocity_consistency);
 
-        // At integration points the joint kinematics are exact: velocity is f'(s) * s_dot and acceleration is
+        // At integration points the joint kinematics are exact. Velocity is f'(s) * s_dot, and acceleration is
         // f'(s) * s_ddot + f''(s) * s_dot^2. Steps are quantized onto segment boundaries, so many points sit
-        // exactly on one, where f'' jumps and the point has two sides. The departure side is the outgoing
-        // segment with this point's s_ddot. The arrival side is the incoming segment with the previous point's
-        // s_ddot, the acceleration that carried the trajectory here. It is checked at every point, because the
-        // acceleration chosen at one point must also hold where its step lands, but velocity is the same on
-        // both sides of a point within a segment, so its arrival side is checked only where they differ.
+        // exactly on one, where f'' jumps. Each point departs on the outgoing segment with its own s_ddot, and
+        // arrives on the incoming segment with the previous point's s_ddot. We check acceleration on both sides
+        // of every point, because the acceleration chosen at one point must still hold where its step lands.
+        // Velocity only differs between the sides at a boundary, so we check its arrival side only there.
         const auto& points = traj.get_integration_points();
         const auto& p = traj.path();
 
@@ -747,8 +746,8 @@ void validate_joint_kinematics(const trajectory& traj,
                 }
             };
 
-            // The cursor resolves a boundary forward, so it gives the departure view, except at the end of the
-            // path, where there is no next segment to resolve to and the final segment is the arrival view.
+            // The cursor resolves a boundary forward, so its view is the departure side. At the end of the path
+            // there is no next segment to resolve to, and its view there is the arrival side.
             const auto first = (i == 0);
             const auto last = (i + 1 == points.size());
             const auto view = *cursor;

@@ -1,4 +1,4 @@
-// Checks, criteria, and the judging of criteria against tolerances, for the trajectory validators
+// The checks the trajectory validators make, and the criteria that judge them against tolerances
 #include <viam/trajex/totg/test/criterion.hpp>
 
 #include <cmath>
@@ -92,11 +92,9 @@ std::ostream& operator<<(std::ostream& os, verdict::problem p) {
 }
 
 std::optional<struct tolerances::required> verdict::mitigation_for(double worst_needed_percent, std::size_t violations) {
-    // A required tolerance of c times the needed tolerance leaves room for the needed tolerance to grow by a
-    // factor of c before it exceeds the requirement, and to shrink by a factor of k_window / c before the
-    // requirement is more than k_window times it and so too loose. The window is a ratio, so room is a ratio
-    // too, and the two are equal at c = sqrt(k_window). That holds for any k_window, so it stays balanced if
-    // the window changes. The violation count is centered the same way, with one more to keep it off zero.
+    // We put the required tolerance at the geometric middle of the window, sqrt(k_window) times the needed
+    // tolerance. The needed tolerance can then grow or shrink by the same factor before the criterion fails
+    // again, whatever k_window is. The violation count is centered the same way, plus one to keep it off zero.
     const auto middle = std::sqrt(k_window) * worst_needed_percent;
     if (!std::isfinite(middle) || !(middle > 0.0)) {
         return std::nullopt;
@@ -116,8 +114,8 @@ verdict verdict::render(const tolerances& tolerances, const evidence& evidence) 
         return v;
     }
 
-    // Two measurements of one fact, which a criterion keeps in step. If they ever disagree, nothing judged from
-    // either can be trusted.
+    // Being within desired and having no violations are one fact, measured two ways. If they ever disagree,
+    // nothing judged from either can be trusted.
     const auto within_desired = !worst_needed_percent || *worst_needed_percent <= tolerances.desired;
     if (within_desired != (violations == 0)) {
         v.problems.push_back(k_inconsistent_measurement);

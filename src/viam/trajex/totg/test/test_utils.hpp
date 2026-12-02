@@ -151,8 +151,8 @@ class expectation_observer final : public trajectory::integration_observer {
 /// The desired tolerance, in percent, the validators hold each category to unless a test says otherwise.
 constexpr double k_default_validation_tolerance_percent = 0.1;
 
-/// The tolerances of every category the validators measure in percent. A test names only the categories it
-/// overrides; the rest keep the default desired tolerance. Exact checks have no member: they are never
+/// The tolerances, in percent, for each category the validators measure. A test names only the categories it
+/// overrides. The rest keep the default desired tolerance. Exact checks have no member, since they are never
 /// relaxed.
 struct validation_tolerances {
     /// The same tolerances for every category.
@@ -177,10 +177,10 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
 /// integration points.
 ///
 /// Checks at integration points:
-///   - Velocity and acceleration bounds, computed from the path's derivatives. Acceleration is checked
-///     departing each point with its own s_ddot, and arriving at it with the previous point's s_ddot, on
-///     the incoming segment where the point sits on a segment boundary. Velocity differs between the sides
-///     only at a boundary, so that is the only place its arrival side is checked
+///   - Velocity and acceleration bounds, computed from the path's derivatives. Acceleration is checked as
+///     the trajectory departs each point, with its s_ddot, and as it arrives, with the previous point's
+///     s_ddot on the incoming segment. Velocity only differs between the sides at a segment boundary, so
+///     its arrival side is checked only there
 ///
 /// Checks at samples:
 ///   - Boundary conditions: zero velocity at start/end, zero acceleration at end
