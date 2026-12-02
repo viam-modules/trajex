@@ -9,7 +9,7 @@
 #include <boost/test/tools/floating_point_comparison.hpp>
 #include <boost/test/unit_test.hpp>
 
-#include <viam/trajex/totg/test/test_utils.hpp>
+#include <viam/trajex/totg/test/criterion.hpp>
 #include <viam/trajex/types/arc_length.hpp>
 
 namespace {
@@ -75,7 +75,7 @@ tolerances relaxed(double desired, double required_percent, std::size_t expected
 
 }  // namespace
 
-BOOST_AUTO_TEST_SUITE(test_utils_tests)
+BOOST_AUTO_TEST_SUITE(criterion_tests)
 
 BOOST_AUTO_TEST_SUITE(tolerance_needed_tests)
 
@@ -371,4 +371,4 @@ BOOST_AUTO_TEST_CASE(a_criterion_judges_itself) {
 
 BOOST_AUTO_TEST_SUITE_END()  // verdict_tests
 
-BOOST_AUTO_TEST_SUITE_END()  // test_utils_tests
+BOOST_AUTO_TEST_SUITE_END()  // criterion_tests
