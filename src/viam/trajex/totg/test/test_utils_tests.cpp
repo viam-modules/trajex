@@ -64,6 +64,15 @@ at_point point(std::size_t index) {
 
 using point_limit_criterion = criterion<at_point, limit_comparison>;
 
+void check_problems(const verdict& v, const std::vector<verdict::problem>& expected) {
+    BOOST_TEST(v.problems == expected, boost::test_tools::per_element());
+    BOOST_TEST(static_cast<bool>(v) == expected.empty());
+}
+
+tolerances relaxed(double desired, double required_percent, std::size_t expected_violations) {
+    return {.desired = desired, .required = {{.percent = required_percent, .violations = expected_violations}}};
+}
+
 }  // namespace
 
 BOOST_AUTO_TEST_SUITE(test_utils_tests)
@@ -249,15 +258,6 @@ BOOST_AUTO_TEST_SUITE_END()  // criterion_tests
 
 BOOST_AUTO_TEST_SUITE(verdict_tests)
 
-void check_problems(const verdict& v, const std::vector<verdict::problem>& expected) {
-    BOOST_TEST(v.problems == expected, boost::test_tools::per_element());
-    BOOST_TEST(static_cast<bool>(v) == expected.empty());
-}
-
-tolerances relaxed(double desired, double required_percent, std::size_t expected_violations) {
-    return {.desired = desired, .required = {{.percent = required_percent, .violations = expected_violations}}};
-}
-
 BOOST_AUTO_TEST_CASE(mitigation_is_inside_the_window_at_every_scale) {
     const auto example = *verdict::mitigation_for(213.4, 14);
     BOOST_TEST(example.percent == 260.0);
@@ -266,7 +266,9 @@ BOOST_AUTO_TEST_CASE(mitigation_is_inside_the_window_at_every_scale) {
     BOOST_TEST(!verdict::mitigation_for(k_infinity, 3).has_value());
     BOOST_TEST(!verdict::mitigation_for(0.0, 0).has_value());
 
-    for (double worst = 1e-4; worst < 1e5; worst *= 1.07) {
+    // From 1e-4 to just under 1e5, in steps of 7%.
+    for (int step = 0; step < 307; ++step) {
+        const auto worst = 1e-4 * std::pow(1.07, step);
         BOOST_TEST_CONTEXT("worst=" << worst) {
             const auto percent = verdict::mitigation_for(worst, 1)->percent;
             BOOST_TEST(percent >= worst);
