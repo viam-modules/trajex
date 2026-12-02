@@ -480,7 +480,7 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_281279c7_95c23110_trajectory_generation, 
 // boundary at the same s_dot and hits the second arc's curve there, at 0.04904. The next switching
 // point is the one it started from, and generation fails because forward integration made no progress.
 //
-// TODO(RSDK-13890): Enable once a switching point near a boundary is judged against the curve on the
+// TODO(RSDK-13890,RSDK-12850): Enable once a switching point near a boundary is judged against the curve on the
 // far side of it as well. This is the switching point search reaching the boundary blind spot that
 // 0fb4d71c and RSDK-14913 reach through breach detection and the Eq. 40 escape search.
 BOOST_AUTO_TEST_CASE(RSDK_13890_extremum_short_of_arc_boundary_c77c8e8e, *boost::unit_test::disabled()) {
