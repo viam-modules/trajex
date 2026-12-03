@@ -273,6 +273,7 @@ class criterion {
     }
 
     void add(const Where& where, const Comparison& comparison) {
+        ++checks_;
         const auto needed = comparison.tolerance_needed();
         if (needed > tolerances_.desired) {
             ++violations_;
@@ -280,9 +281,14 @@ class criterion {
                 first_violation_.emplace(check_type{where, comparison});
             }
         }
-        if (!worst_ || needed > worst_->comparison.tolerance_needed()) {
+        if (!worst_ || needed > worst_needed_) {
             worst_.emplace(check_type{where, comparison});
+            worst_needed_ = needed;
         }
+    }
+
+    std::size_t checks() const noexcept {
+        return checks_;
     }
 
     std::size_t violations() const noexcept {
@@ -298,8 +304,7 @@ class criterion {
     }
 
     verdict::evidence evidence() const {
-        return {.worst_needed_percent = worst_ ? std::optional<double>{worst_->comparison.tolerance_needed()} : std::nullopt,
-                .violations = violations_};
+        return {.worst_needed_percent = worst_ ? std::optional<double>{worst_needed_} : std::nullopt, .violations = violations_};
     }
 
     verdict judge() const {
@@ -309,9 +314,11 @@ class criterion {
    private:
     std::string name_;
     struct tolerances tolerances_;
+    std::size_t checks_ = 0;
     std::size_t violations_ = 0;
     std::optional<check_type> first_violation_;
     std::optional<check_type> worst_;
+    double worst_needed_ = 0.0;
 };
 
 /// Reports a failure to the test framework as a non-fatal error. This is the one place the machinery touches
@@ -335,7 +342,7 @@ std::string failure_message(const criterion<Where, Comparison>& c, const verdict
     if (tolerances.required) {
         message << ", required " << tolerances.required->percent << "% with " << tolerances.required->violations << " violations";
     }
-    message << "; measured " << c.violations() << " violations";
+    message << "; measured " << c.violations() << " violations in " << c.checks() << " checks";
     if (c.worst()) {
         message << ", worst needing " << c.worst()->comparison.tolerance_needed() << "%";
     }

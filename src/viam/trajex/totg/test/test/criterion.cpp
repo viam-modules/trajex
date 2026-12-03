@@ -180,6 +180,7 @@ BOOST_AUTO_TEST_SUITE(criterion_tests)
 BOOST_AUTO_TEST_CASE(nothing_added) {
     const point_limit_criterion c{"limit", {.desired = 50.0}};
     BOOST_TEST(c.name() == "limit");
+    BOOST_TEST(c.checks() == 0U);
     BOOST_TEST(c.violations() == 0U);
     BOOST_TEST(!c.first_violation().has_value());
     BOOST_TEST(!c.worst().has_value());
@@ -236,6 +237,7 @@ BOOST_AUTO_TEST_CASE(counts_violations_and_keeps_the_first_violation_and_the_wor
     c.add(point(3), needing(300.0));
     c.add(point(4), needing(75.0));
     c.add(point(5), needing(300.0));  // a tie keeps the earlier worst
+    BOOST_TEST(c.checks() == 6U);
     BOOST_TEST(c.violations() == 4U);
     BOOST_REQUIRE(c.first_violation().has_value());
     BOOST_TEST(c.first_violation()->where.index == 2U);
@@ -406,6 +408,8 @@ BOOST_AUTO_TEST_CASE(failure_messages_say_which_way_the_change_went) {
     for (std::size_t i = 0; i < 3; ++i) {
         improved.add(point(i), needing(100.0));
     }
+    improved.add(point(3), needing(0.0));
+    BOOST_TEST(says(improved, "measured 3 violations in 4 checks"));
     BOOST_TEST(says(improved, "This is an improvement. Tighten to required 120% and 5 violations"));
 
     point_limit_criterion no_longer_needed{"limit", relaxed(50.0, 300.0, 3)};
