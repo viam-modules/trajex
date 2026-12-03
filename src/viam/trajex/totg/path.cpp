@@ -500,19 +500,22 @@ path path::create(const waypoint_accumulator& waypoints, const options& opts) {
         // and outgoing directions to rounding at any angle.
         auto [longer, shorter] =
             (apex_normal_length > apex_tangent_length) ? std::tie(apex_normal, apex_tangent) : std::tie(apex_tangent, apex_normal);
+
+        // With `longer` unit, `projection_length` is the signed length of the projection of `shorter` onto it.
+        // The diagonals are perpendicular in exact arithmetic, so this is only the rounding in the two
+        // directions.
         longer /= std::max(apex_tangent_length, apex_normal_length);
-        xt::noalias(shorter) -= xt::sum(shorter * longer)() * longer;
+        const auto projection_length = xt::sum(shorter * longer)();
+
+        // Scaling `longer` by that length gives the projection itself, and subtracting it is one Gram-Schmidt
+        // step. What is left of `shorter` is perpendicular to `longer`, and its length tells us how far the
+        // two directions are from parallel.
+        xt::noalias(shorter) -= projection_length * longer;
         const auto shorter_length = xt::norm_l2(shorter)();
 
-        // Nothing perpendicular survives only when the directions are parallel to rounding: the same,
-        // an exact reversal, or on one line with normalizations that rounded differently. Such a
-        // corner has no plane to put an arc in. Where the directions are the same the corner doesn't
-        // turn, so it needs no blend and TOTG won't mandate s_dot = 0 there. Where they are opposite
-        // there is no arc at all. These are the only exclusions. Any corner turning by an amount in
-        // between, however close to 0 or pi, goes on to the curvature bounds below. The dot product
-        // of the directions can't draw this line, because it is 1 - alpha^2 / 2, which rounds to
-        // exactly 1 for turns below about 1e-8.
-        if (shorter_length == 0.0) {
+        // If what is left is no bigger than the rounding we just removed, the directions are parallel as far
+        // as we can tell, and there is no plane to put an arc in.
+        if (shorter_length <= std::abs(projection_length)) {
             return std::nullopt;
         }
         shorter /= shorter_length;
