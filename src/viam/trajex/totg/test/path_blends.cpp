@@ -710,6 +710,57 @@ BOOST_AUTO_TEST_CASE(exact_collinear_no_blend) {
     BOOST_CHECK_EQUAL(path_type_sequence(p), "LL");
 }
 
+// This is the regression test for RSDK-15000, found by a two dimensional streaming test in rdk.
+BOOST_AUTO_TEST_CASE(exact_collinear_off_axis_no_blend) {
+    using namespace viam::trajex::totg;
+
+    // Unlike the corner above, these legs are off the axes, so they normalize to directions that differ in
+    // their last bits. The corner still doesn't turn, and must not be blended.
+    const xmatrix<> waypoints = {{0.0, 0.0}, {0.2, 0.1}, {0.6, 0.3}};
+    const auto opts = path::options{}.set_max_blend_deviation(0.1);
+    const path p = path::create(waypoints, opts);
+    BOOST_CHECK_EQUAL(path_type_sequence(p), "LL");
+    validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
+}
+
+// The same in six dimensions, for RSDK-15000.
+BOOST_AUTO_TEST_CASE(exact_collinear_off_axis_no_blend_6dof) {
+    using namespace viam::trajex::totg;
+    const xvector<> second = {-0.2, -0.66, -0.33, 0.19, 0.65, 0.15};
+    xmatrix<> waypoints = xt::zeros<double>({std::size_t{3}, std::size_t{6}});
+    xt::view(waypoints, 1, xt::all()) = second;
+
+    // Scaling by four is exact, so the corner is collinear in floating point, not only in the reals.
+    xt::view(waypoints, 2, xt::all()) = 4.0 * second;
+    const auto opts = path::options{}.set_max_blend_deviation(0.1);
+    const path p = path::create(waypoints, opts);
+    BOOST_CHECK_EQUAL(path_type_sequence(p), "LL");
+    validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
+}
+
+// Colinearization is greedy, so it can keep an exactly collinear waypoint that a longer chord would have
+// covered. The corner it leaves there is the one RSDK-15000 throws on.
+BOOST_AUTO_TEST_CASE(exact_collinear_corner_left_by_colinearization_no_blend) {
+    using namespace viam::trajex::totg;
+
+    // All on one line except the third and fifth, which sit inside the tube on opposite sides of it.
+    // Colinearization keeps the fourth, because the chord from the first on to the fifth would leave the
+    // third outside the tube.
+    const xmatrix<> waypoints = {
+        {0.0, 0.0},
+        {0.39019678406885461, -0.40812289779510835},
+        {0.54112758854491105, -0.50550362260576087},
+        {0.75389191432998026, -0.7885266236493621},
+        {1.1017110717406273, -1.1822345025165886},
+        {1.3437799014644876, -1.4055147806849575},
+        {1.5411867335761475, -1.6119907221979615},
+    };
+    const auto opts = path::options{}.set_max_blend_deviation(0.1).set_max_linear_deviation(0.1);
+    const path p = path::create(waypoints, opts);
+    BOOST_CHECK_EQUAL(path_type_sequence(p), "LL");
+    validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
+}
+
 // Near-collinear: the middle waypoint deviates from the chord by 0.001, well within
 // max_blend_deviation=0.1. The natural blend radius is enormous; min_curvature caps it
 // at 1/min_curvature, producing a small-radius arc that retains C1 continuity.
