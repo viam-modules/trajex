@@ -46,10 +46,12 @@ xmatrix<> waypoints_joint2_moving() {
     return {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.5}, {1.0, 1.0, 1.0}};
 }
 
-trajectory run_zero_limit_success(const xmatrix<>& waypoints, const xvector<>& max_vel, const xvector<>& max_acc) {
+trajectory run_zero_limit_success(const xmatrix<>& waypoints,
+                                  const xvector<>& max_vel,
+                                  const xvector<>& max_acc,
+                                  const validation_tolerances& tolerances) {
     trajectory_test_fixture fix{3};
-    // TODO(RSDK-12981): Tolerances, etc.
-    fix.validation_tolerance_percent *= 9;
+    fix.validation = tolerances;
     fix.set_waypoints_rad(waypoints)
         .set_max_velocity(max_vel)
         .set_max_acceleration(max_acc)
@@ -75,7 +77,18 @@ void run_zero_limit_failure(const xmatrix<>& waypoints, const xvector<>& max_vel
 
 BOOST_AUTO_TEST_CASE(zero_vel_limit_stationary_joint_succeeds) {
     // Joint 2 has zero velocity limit but the path never moves it.
-    run_zero_limit_success(waypoints_joint2_stationary(), xvector<>{1.0, 1.0, 0.0}, xvector<>{10.0, 10.0, 10.0});
+    // TODO(RSDK-13890): Remove these required tolerances.
+    run_zero_limit_success(
+        waypoints_joint2_stationary(),
+        xvector<>{1.0, 1.0, 0.0},
+        xvector<>{10.0, 10.0, 10.0},
+        {
+            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.61, .violations = 24}}},
+            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                               .required = {{.percent = 0.48, .violations = 27}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.67, .violations = 13}}},
+        });
 }
 
 BOOST_AUTO_TEST_CASE(zero_vel_limit_moving_joint_throws) {
@@ -87,7 +100,18 @@ BOOST_AUTO_TEST_CASE(zero_vel_limit_moving_joint_throws) {
 
 BOOST_AUTO_TEST_CASE(zero_accel_limit_stationary_joint_succeeds) {
     // Joint 2 has zero acceleration limit but the path never moves it.
-    run_zero_limit_success(waypoints_joint2_stationary(), xvector<>{10.0, 10.0, 10.0}, xvector<>{10.0, 10.0, 0.0});
+    // TODO(RSDK-13890): Remove these required tolerances.
+    run_zero_limit_success(
+        waypoints_joint2_stationary(),
+        xvector<>{10.0, 10.0, 10.0},
+        xvector<>{10.0, 10.0, 0.0},
+        {
+            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1, .violations = 42}}},
+            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                               .required = {{.percent = 0.76, .violations = 33}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 1.6, .violations = 54}}},
+        });
 }
 
 BOOST_AUTO_TEST_CASE(zero_accel_limit_moving_joint_throws) {
@@ -99,7 +123,18 @@ BOOST_AUTO_TEST_CASE(zero_accel_limit_moving_joint_throws) {
 
 BOOST_AUTO_TEST_CASE(zero_vel_and_accel_limit_stationary_joint_succeeds) {
     // Joint 2 has zero velocity and acceleration limits but the path never moves it.
-    run_zero_limit_success(waypoints_joint2_stationary(), xvector<>{1.0, 1.0, 0.0}, xvector<>{10.0, 10.0, 0.0});
+    // TODO(RSDK-13890): Remove these required tolerances.
+    run_zero_limit_success(
+        waypoints_joint2_stationary(),
+        xvector<>{1.0, 1.0, 0.0},
+        xvector<>{10.0, 10.0, 0.0},
+        {
+            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.61, .violations = 24}}},
+            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                               .required = {{.percent = 0.48, .violations = 27}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.67, .violations = 13}}},
+        });
 }
 
 BOOST_AUTO_TEST_CASE(zero_vel_and_accel_limit_moving_joint_throws) {

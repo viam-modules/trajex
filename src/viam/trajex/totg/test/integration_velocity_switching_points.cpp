@@ -158,9 +158,14 @@ BOOST_AUTO_TEST_CASE(rising_velocity_curve_no_velocity_switching_point) {
     // Same limits as Case 1 but opposite path direction -- velocity curve rises instead of drops.
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 3;
+    // TODO(RSDK-13890): Remove these required tolerances.
+    fixture.validation = {
+        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.26, .violations = 13}}},
+        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                           .required = {{.percent = 0.21, .violations = 10}}},
+        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                             .required = {{.percent = 0.26, .violations = 11}}},
+    };
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.03);
 
@@ -249,9 +254,14 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_drops_finds_first_switching_point) {
     // Same limits as Case 1 which produces velocity_escape.
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 2;
+    // TODO(RSDK-13890): Remove these required tolerances.
+    fixture.validation = {
+        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.23, .violations = 11}}},
+        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                           .required = {{.percent = 0.18, .violations = 10}}},
+        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                             .required = {{.percent = 0.26, .violations = 11}}},
+    };
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.03);
 
@@ -287,9 +297,12 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_escapes_wider_blends) {
 
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 2;
+    // TODO(RSDK-13890): Remove these required tolerances.
+    fixture.validation = {
+        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.14, .violations = 4}}},
+        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                             .required = {{.percent = 0.16, .violations = 6}}},
+    };
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.05);
 

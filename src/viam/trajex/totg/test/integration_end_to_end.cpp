@@ -415,9 +415,14 @@ BOOST_AUTO_TEST_CASE(RSDK_12979_nondifferentiable_switching_point_requires_zero_
 
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 2;
+    // TODO(RSDK-13890): Remove these required tolerances.
+    fixture.validation = {
+        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.24, .violations = 3}}},
+        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                           .required = {{.percent = 0.14, .violations = 3}}},
+        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                             .required = {{.percent = 0.32, .violations = 3}}},
+    };
 
     // Very high velocity limits (essentially unconstrained)
     // Very low acceleration limits (the actual constraint)
@@ -505,9 +510,32 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
     using namespace viam::trajex::totg;
     trajectory_test_fixture f(6);
 
-    // NOTE: Using relaxed tolerance due to known acceleration bound violations
-    // in some integration points for trajectories with reversals (likely RSDK-12981).
-    f.validation_tolerance_percent *= 8;
+    // TODO(RSDK-13890): Remove these required tolerances, which differ by profile.
+    if (profile.name == "100_vel_100_acc") {
+        f.validation = {
+            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.95, .violations = 231}}},
+            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                               .required = {{.percent = 0.63, .violations = 171}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 1.1, .violations = 297}}},
+        };
+    } else if (profile.name == "150_vel_5_acc") {
+        f.validation = {
+            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.14, .violations = 11}}},
+            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                               .required = {{.percent = 0.15, .violations = 3}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.25, .violations = 31}}},
+        };
+    } else if (profile.name == "5_vel_150_acc") {
+        f.validation = {
+            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.17, .violations = 6}}},
+            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                               .required = {{.percent = 0.14, .violations = 5}}},
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.2, .violations = 14}}},
+        };
+    }
 
     f.set_waypoints_deg(get_spiral_rectangle_waypoints_deg())
         .set_max_velocity(profile.max_velocity)

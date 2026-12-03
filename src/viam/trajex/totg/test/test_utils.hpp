@@ -5,14 +5,15 @@
 #include <cstddef>
 #include <deque>
 #include <exception>
-#include <iosfwd>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <variant>
 
 #include <viam/trajex/totg/observers.hpp>
 #include <viam/trajex/totg/path.hpp>
+#include <viam/trajex/totg/test/criterion.hpp>
 #include <viam/trajex/totg/trajectory.hpp>
 #include <viam/trajex/totg/waypoint_accumulator.hpp>
 #include <viam/trajex/types/arc_length.hpp>
@@ -147,12 +148,41 @@ class expectation_observer final : public trajectory::integration_observer {
     std::deque<integration_expectation> expectations_;
 };
 
-/// Validates fundamental trajectory invariants.
-void validate_trajectory_invariants(const trajectory& traj, double tolerance_percent = 0.1);
+/// The desired tolerance, in percent, the validators hold each category to unless a test says otherwise.
+constexpr double k_default_validation_tolerance_percent = 0.1;
 
-/// Validates joint-space kinematic bounds across a dense sampling of the trajectory.
+/// The tolerances, in percent, for each category the validators measure. A test names only the categories it
+/// overrides. The rest keep the default desired tolerance. Exact checks have no member, since they are never
+/// relaxed.
+struct validation_tolerances {
+    /// The same tolerances for every category.
+    static validation_tolerances uniform(const tolerances& tolerances);
+
+    tolerances phase_plane_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances position_consistency = {.desired = k_default_validation_tolerance_percent};
+    tolerances velocity_consistency = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances point_joint_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances point_joint_acceleration_departure = {.desired = k_default_validation_tolerance_percent};
+    tolerances point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent};
+};
+
+/// Validates fundamental trajectory invariants.
+void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances = {});
+
+/// Validates joint-space kinematic bounds across a dense sampling of the trajectory, and exactly at its
+/// integration points.
 ///
-/// Checks:
+/// Checks at integration points:
+///   - Velocity and acceleration bounds, computed from the path's derivatives. Acceleration is checked as
+///     the trajectory departs each point, with its s_ddot, and as it arrives, with the previous point's
+///     s_ddot on the incoming segment. Velocity only differs between the sides at a segment boundary, so
+///     its arrival side is checked only there
+///
+/// Checks at samples:
 ///   - Boundary conditions: zero velocity at start/end, zero acceleration at end
 ///   - Velocity and acceleration bounds at every sample
 ///   - Velocity continuity via finite differences (catches instantaneous joint-velocity jumps
@@ -162,7 +192,7 @@ void validate_trajectory_invariants(const trajectory& traj, double tolerance_per
 void validate_joint_kinematics(const trajectory& traj,
                                const xvector<>& max_velocity,
                                const xvector<>& max_acceleration,
-                               double tolerance_percent = 0.1);
+                               const validation_tolerances& tolerances = {});
 
 /// Test fixture for trajectory integration tests.
 struct trajectory_test_fixture {
@@ -170,7 +200,7 @@ struct trajectory_test_fixture {
     trajectory::options traj_opts;
     std::shared_ptr<expectation_observer> expectation_observer_;
     composite_integration_observer composite_observer_;
-    double validation_tolerance_percent = 0.1;
+    validation_tolerances validation;
     size_t dof_;
     xmatrix<> waypoints_;
 

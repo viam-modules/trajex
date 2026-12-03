@@ -12,6 +12,7 @@
 using viam::trajex::xmatrix;
 using viam::trajex::xvector;
 using viam::trajex::totg::test::configs_close;
+using viam::trajex::totg::test::validate_path_quality;
 using viam::trajex::totg::test::verify_path_visits_waypoints;
 
 BOOST_AUTO_TEST_SUITE(path_tests)
@@ -806,6 +807,25 @@ BOOST_AUTO_TEST_CASE(diameter_interpretation_validation) {
 
     // Middle point outside tolerance → should NOT coalesce
     BOOST_CHECK_EQUAL(p.size(), 2U);
+}
+
+// The waypoints make a long leg down, a short hop sideways, and a long leg back up. Coalescing checks the
+// second waypoint, where the leg down meets the hop, against a tube around the chord from the first waypoint
+// to the third, whose diameter is the linear deviation. When the hop is shorter than the tube's radius, the
+// second waypoint lies inside the tube however sharp the corner, so coalescing drops it. The path then runs
+// straight for the third waypoint, a near-reversal, and the blend there turns around a full blend deviation
+// short of it. Each step keeps its own bound, but together they leave the dropped waypoint 0.084 from the
+// path, against 0.08. This is a reduction to two dimensions of seed 0x3d3c164a from
+// random_trajectory_determinism. There, in six, waypoint 255 is dropped and the blend at 256 leaves it 0.087
+// from the path, against 0.082.
+//
+// TODO(RSDK-14990): Enable once coalescing accounts for the blends that follow it.
+BOOST_AUTO_TEST_CASE(coalescing_then_blending_misses_the_dropped_waypoint, *boost::unit_test::disabled()) {
+    using namespace viam::trajex::totg;
+
+    const xmatrix<> waypoints = {{0.0, 0.2}, {0.0, 0.0}, {0.035, 0.0}, {0.035, 0.4}};
+    const auto opts = path::options{}.set_max_blend_deviation(0.08).set_max_linear_deviation(0.08);
+    validate_path_quality(path::create(waypoints, opts), waypoint_accumulator{waypoints}, opts);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

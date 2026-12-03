@@ -33,10 +33,6 @@ constexpr int k_target_special_waypoints_per_type = 10;
 // Number of steps (and thus waypoints, including the zero start) per random run.
 constexpr int k_waypoints_per_run = 1000;
 
-// TODO(RSDK-12981): Permissive validation tolerance for random tests. Backward integration has known
-// acceleration-bound violations; tighten after that is resolved.
-constexpr double k_random_test_initial_tolerance = 1000.0;
-
 // Draws from log-uniform distribution over [lo, hi]. Each decade is sampled equally,
 // so small values get as much coverage as large ones.
 double log_uniform(std::mt19937_64& rng, double lo, double hi) {
@@ -162,8 +158,9 @@ trajectory_test_fixture make_random_fixture(uint64_t seed,
     }
     fixture.path_opts.set_min_blend_curvature(min_blend_curvature).set_max_blend_curvature(max_blend_curvature);
 
-    // TODO(RSDK-12981): add joint kinematic validation here once backward integration correctness is resolved.
-    fixture.validation_tolerance_percent = k_random_test_initial_tolerance;
+    // TODO(RSDK-13624): Hold the random tests to tolerances, and add joint kinematic validation. Until then they
+    // check determinism, not accuracy.
+    fixture.validation = validation_tolerances::uniform(tolerances::disabled());
 
     if (setup_fn.has_value()) {
         (*setup_fn)(fixture);

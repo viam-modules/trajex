@@ -820,6 +820,7 @@ if (VIAM_TRAJEX_BUILD_TESTS)
 
     target_sources(viam-trajex-totg-test-support
       PRIVATE
+      src/viam/trajex/totg/test/criterion.cpp
       src/viam/trajex/totg/test/test_utils.cpp
     )
 
@@ -855,6 +856,7 @@ if (VIAM_TRAJEX_BUILD_TESTS)
       src/viam/trajex/totg/test/integration_random_trajectory.cpp
       src/viam/trajex/totg/test/observers.cpp
       src/viam/trajex/totg/test/tcp_limits.cpp
+      src/viam/trajex/totg/test/test/criterion.cpp
       src/viam/trajex/totg/streaming/test/session.cpp
       src/viam/trajex/totg/streaming/test/waypoint_store.cpp
       src/viam/trajex/kinematics/test/chain.cpp

@@ -199,6 +199,14 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_loose_tight, EXTREMAL_DATA(2), pro
     // Turn at (0,1): 90 deg. Turn at (1,1): 120 deg (incoming (1,0), outgoing (-0.5, sqrt(3)/2)).
     trajectory_test_fixture fixture(2);
 
+    // TODO(RSDK-13890): Remove these required tolerances.
+    if (profile.name == "all_accel_constrained") {
+        fixture.validation = {
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.13, .violations = 3}}},
+        };
+    }
+
     fixture.allow_any_events()
         .set_max_velocity(profile.max_velocity)
         .set_max_acceleration(profile.max_acceleration)
@@ -233,6 +241,15 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_tight_loose, EXTREMAL_DATA(2), pro
     // Turn at (1,0): 120 deg (incoming (1,0), outgoing (-0.5, sqrt(3)/2)).
     // Turn at (0.5, sqrt(3)/2): 90 deg (incoming (-0.5, sqrt(3)/2), outgoing (sqrt(3)/2, 0.5)).
     trajectory_test_fixture fixture(2);
+
+    // TODO(RSDK-13890): Remove these required tolerances.
+    if (profile.name == "all_accel_constrained") {
+        fixture.validation = {
+            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                 .required = {{.percent = 0.13, .violations = 3}}},
+        };
+    }
+
     fixture.allow_any_events()
         .set_max_velocity(profile.max_velocity)
         .set_max_acceleration(profile.max_acceleration)
@@ -310,9 +327,14 @@ BOOST_DATA_TEST_CASE(two_dof_double_reversal_two_joints_in_the_morning, EXTREMAL
 BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
     trajectory_test_fixture fixture(5);
 
-    // TODO(RSDK-12981): Use a very relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
-    fixture.validation_tolerance_percent *= 13;
+    // TODO(RSDK-13890): Remove these required tolerances.
+    fixture.validation = {
+        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1.6, .violations = 419}}},
+        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                           .required = {{.percent = 1.2, .violations = 466}}},
+        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                             .required = {{.percent = 1.7, .violations = 265}}},
+    };
 
     const xvector<> max_velocity = {100.0, 100.0, 100.0, 100.0, 100.0};
     const xvector<> max_acceleration = {6, 0.75, 2, 0.5, 4};
