@@ -22,8 +22,8 @@ using viam::trajex::arc_length;
 constexpr auto k_infinity = std::numeric_limits<double>::infinity();
 constexpr auto k_nan = std::numeric_limits<double>::quiet_NaN();
 
-// Each comparison's predicate, written as a check at a given tolerance. A comparison's tolerance_needed() must
-// be the smallest tolerance at which its predicate passes.
+// These apply each comparison's predicate at a given tolerance. A comparison's tolerance_needed() must be the
+// smallest tolerance at which its predicate passes.
 
 bool passes(const limit_comparison& c, double tolerance_percent) {
     return c.value <= c.limit * (1.0 + tolerance_percent / 100.0);

@@ -1,4 +1,3 @@
-// The checks the trajectory validators make, and the criteria that judge them against tolerances
 #include <viam/trajex/totg/test/criterion.hpp>
 
 #include <algorithm>

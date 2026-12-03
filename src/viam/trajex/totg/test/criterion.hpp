@@ -1,4 +1,3 @@
-// The checks the trajectory validators make, and the criteria that judge them against tolerances
 #pragma once
 
 #include <cmath>
@@ -179,7 +178,7 @@ struct tolerances {
         std::size_t violations;
     };
 
-    /// Tolerances that always pass. The desired tolerance is infinite, and no check needs more than that.
+    /// Returns tolerances that always pass. The desired tolerance is infinite, and no check needs more than that.
     static tolerances disabled() noexcept {
         return {.desired = std::numeric_limits<double>::infinity()};
     }
