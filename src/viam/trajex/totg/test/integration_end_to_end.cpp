@@ -415,8 +415,7 @@ BOOST_AUTO_TEST_CASE(RSDK_12979_nondifferentiable_switching_point_requires_zero_
 
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-12981): Use a slightly relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
+    // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
         .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.24, .violations = 3}}},
         .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -511,9 +510,7 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
     using namespace viam::trajex::totg;
     trajectory_test_fixture f(6);
 
-    // NOTE: Using relaxed tolerance due to known acceleration bound violations
-    // in some integration points for trajectories with reversals (likely RSDK-12981).
-    // Each profile needs a different amount.
+    // TODO(RSDK-13890): Remove these required tolerances, which differ by profile.
     if (profile.name == "100_vel_100_acc") {
         f.validation = {
             .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.95, .violations = 231}}},

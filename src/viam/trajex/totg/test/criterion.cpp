@@ -1,6 +1,7 @@
 // The checks the trajectory validators make, and the criteria that judge them against tolerances
 #include <viam/trajex/totg/test/criterion.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -89,6 +90,17 @@ std::ostream& operator<<(std::ostream& os, verdict::problem p) {
             return os << "worst check and violation count disagree";
     }
     return os << "unknown verdict problem";
+}
+
+bool verdict::regressed() const noexcept {
+    return std::ranges::any_of(
+        problems, [](problem p) { return p == k_beyond_desired || p == k_beyond_required || p == k_more_violations_than_expected; });
+}
+
+bool verdict::improved() const noexcept {
+    return std::ranges::any_of(problems, [](problem p) {
+        return p == k_required_no_longer_needed || p == k_required_too_loose || p == k_far_fewer_violations_than_expected;
+    });
 }
 
 std::optional<struct tolerances::required> verdict::mitigation_for(double worst_needed_percent, std::size_t violations) {

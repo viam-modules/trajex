@@ -327,8 +327,7 @@ BOOST_DATA_TEST_CASE(two_dof_double_reversal_two_joints_in_the_morning, EXTREMAL
 BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
     trajectory_test_fixture fixture(5);
 
-    // TODO(RSDK-12981): Use a very relaxed tolerance in this test since empirically we require it;
-    // the expectation is that fixing RSDK-12981 will remove the need for this.
+    // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
         .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1.6, .violations = 419}}},
         .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iomanip>
 #include <limits>
@@ -239,6 +240,12 @@ struct verdict {
         return problems.empty();
     }
 
+    /// Returns true when some problem says the code does worse than its tolerances allow.
+    bool regressed() const noexcept;
+
+    /// Returns true when some problem says the code does better than its tolerances record.
+    bool improved() const noexcept;
+
     std::vector<problem> problems;
     std::optional<struct tolerances::required> mitigation;
 
@@ -333,16 +340,35 @@ std::string failure_message(const criterion<Where, Comparison>& c, const verdict
         message << ", worst needing " << c.worst()->comparison.tolerance_needed() << "%";
     }
 
+    // Tightening a tolerance is always safe to paste. Loosening one accepts a regression, so the message says
+    // which it is rather than offering the same remedy for both.
+    if (v.regressed() && v.improved()) {
+        message << ". Some measurements improved and some regressed";
+    } else if (v.regressed()) {
+        message << ". This is a regression";
+    } else if (v.improved()) {
+        message << ". This is an improvement";
+    }
+
     if (v.mitigation) {
-        message << ". Mitigate with required " << v.mitigation->percent << "% and " << v.mitigation->violations << " violations";
+        const auto& m = *v.mitigation;
+        if (v.regressed()) {
+            message << ". Required " << m.percent << "% and " << m.violations << " violations would pass, but loosening needs a reason";
+        } else {
+            message << ". Tighten to required " << m.percent << "% and " << m.violations << " violations";
+        }
+    } else if (v.improved()) {
+        message << ". Remove the required tolerance";
     }
 
     if (c.first_violation()) {
         message << ". First violation " << *c.first_violation();
     }
+
     if (c.worst()) {
         message << "; worst " << *c.worst();
     }
+
     return message.str();
 }
 

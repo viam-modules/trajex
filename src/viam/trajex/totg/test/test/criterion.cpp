@@ -4,6 +4,8 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <boost/test/tools/floating_point_comparison.hpp>
@@ -75,7 +77,7 @@ tolerances relaxed(double desired, double required_percent, std::size_t expected
 
 }  // namespace
 
-BOOST_AUTO_TEST_SUITE(criterion_tests)
+BOOST_AUTO_TEST_SUITE(test_support_tests)
 
 BOOST_AUTO_TEST_SUITE(tolerance_needed_tests)
 
@@ -369,6 +371,48 @@ BOOST_AUTO_TEST_CASE(a_criterion_judges_itself) {
     check_problems(empty.judge(), {});
 }
 
+BOOST_AUTO_TEST_CASE(knows_which_way_the_change_went) {
+    const auto regressed = verdict::render(relaxed(0.1, 200.0, 10), {.worst_needed_percent = 213.4, .violations = 14});
+    BOOST_TEST(regressed.regressed());
+    BOOST_TEST(!regressed.improved());
+
+    const auto improved = verdict::render(relaxed(0.1, 1000.0, 50), {.worst_needed_percent = 213.4, .violations = 14});
+    BOOST_TEST(improved.improved());
+    BOOST_TEST(!improved.regressed());
+
+    const auto mixed = verdict::render(relaxed(0.1, 200.0, 50), {.worst_needed_percent = 213.4, .violations = 14});
+    BOOST_TEST(mixed.regressed());
+    BOOST_TEST(mixed.improved());
+
+    BOOST_TEST(verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 213.4, .violations = 14}).regressed());
+    BOOST_TEST(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 0.05, .violations = 0}).improved());
+
+    // A verdict that cannot be trusted says nothing about direction.
+    const auto inconsistent = verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 5.0, .violations = 0});
+    BOOST_TEST(!inconsistent.regressed());
+    BOOST_TEST(!inconsistent.improved());
+}
+
+BOOST_AUTO_TEST_CASE(failure_messages_say_which_way_the_change_went) {
+    const auto says = [](const point_limit_criterion& c, std::string_view text) {
+        return failure_message(c, c.judge()).find(text) != std::string::npos;
+    };
+
+    point_limit_criterion regressed{"limit", relaxed(50.0, 300.0, 3)};
+    regressed.add(point(0), needing(400.0));
+    BOOST_TEST(says(regressed, "This is a regression. Required 490% and 3 violations would pass, but loosening needs a reason"));
+
+    point_limit_criterion improved{"limit", relaxed(50.0, 300.0, 3)};
+    for (std::size_t i = 0; i < 3; ++i) {
+        improved.add(point(i), needing(100.0));
+    }
+    BOOST_TEST(says(improved, "This is an improvement. Tighten to required 120% and 5 violations"));
+
+    point_limit_criterion no_longer_needed{"limit", relaxed(50.0, 300.0, 3)};
+    no_longer_needed.add(point(0), needing(25.0));
+    BOOST_TEST(says(no_longer_needed, "This is an improvement. Remove the required tolerance"));
+}
+
 BOOST_AUTO_TEST_SUITE_END()  // verdict_tests
 
-BOOST_AUTO_TEST_SUITE_END()  // criterion_tests
+BOOST_AUTO_TEST_SUITE_END()  // test_support_tests

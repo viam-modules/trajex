@@ -51,7 +51,6 @@ trajectory run_zero_limit_success(const xmatrix<>& waypoints,
                                   const xvector<>& max_acc,
                                   const validation_tolerances& tolerances) {
     trajectory_test_fixture fix{3};
-    // TODO(RSDK-12981): Tolerances, etc.
     fix.validation = tolerances;
     fix.set_waypoints_rad(waypoints)
         .set_max_velocity(max_vel)
@@ -78,6 +77,7 @@ void run_zero_limit_failure(const xmatrix<>& waypoints, const xvector<>& max_vel
 
 BOOST_AUTO_TEST_CASE(zero_vel_limit_stationary_joint_succeeds) {
     // Joint 2 has zero velocity limit but the path never moves it.
+    // TODO(RSDK-13890): Remove these required tolerances.
     run_zero_limit_success(
         waypoints_joint2_stationary(),
         xvector<>{1.0, 1.0, 0.0},
@@ -100,6 +100,7 @@ BOOST_AUTO_TEST_CASE(zero_vel_limit_moving_joint_throws) {
 
 BOOST_AUTO_TEST_CASE(zero_accel_limit_stationary_joint_succeeds) {
     // Joint 2 has zero acceleration limit but the path never moves it.
+    // TODO(RSDK-13890): Remove these required tolerances.
     run_zero_limit_success(
         waypoints_joint2_stationary(),
         xvector<>{10.0, 10.0, 10.0},
@@ -122,6 +123,7 @@ BOOST_AUTO_TEST_CASE(zero_accel_limit_moving_joint_throws) {
 
 BOOST_AUTO_TEST_CASE(zero_vel_and_accel_limit_stationary_joint_succeeds) {
     // Joint 2 has zero velocity and acceleration limits but the path never moves it.
+    // TODO(RSDK-13890): Remove these required tolerances.
     run_zero_limit_success(
         waypoints_joint2_stationary(),
         xvector<>{1.0, 1.0, 0.0},

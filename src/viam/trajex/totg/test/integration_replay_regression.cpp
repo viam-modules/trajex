@@ -131,12 +131,13 @@ BOOST_AUTO_TEST_CASE(gp12_forward_step_sddot_within_acceleration_bounds) {
 }
 
 BOOST_AUTO_TEST_CASE(vik_182_forward_integration_acc_natural_escape_stall) {
-    // TODO(RSDK-13890): Remove these required tolerances.
     // Reproducer for a production hang in which forward integration entered an
     // unbounded loop after the limit-hit bisection collapsed next_point onto
     // current_point and the acceleration-curve "natural escape" classification
     // returned nullopt without committing the breach. Tripwire for any future
     // change that resurrects that path.
+    //
+    // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "VIK-182-stall.trajex-totg-replay.json",
         {.phase_plane_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 210, .violations = 50}}},
