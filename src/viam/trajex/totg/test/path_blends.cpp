@@ -710,14 +710,12 @@ BOOST_AUTO_TEST_CASE(exact_collinear_no_blend) {
     BOOST_CHECK_EQUAL(path_type_sequence(p), "LL");
 }
 
-// The same corner, but off the axes. The two legs normalize to directions that differ only in their last
-// bits. Their difference is all rounding, and it lies along the legs rather than across them. Removing the
-// part along the tangent leaves only the rounding of that subtraction. The corner doesn't turn and must not
-// be blended. This is the regression test for RSDK-15000, found by a two dimensional streaming test in rdk
-// where the third waypoint was three times the second in decimal. Two dimensions is where this is most
-// likely.
+// This is the regression test for RSDK-15000, found by a two dimensional streaming test in rdk.
 BOOST_AUTO_TEST_CASE(exact_collinear_off_axis_no_blend) {
     using namespace viam::trajex::totg;
+
+    // Unlike the corner above, these legs are off the axes, so they normalize to directions that differ in
+    // their last bits. The corner still doesn't turn, and must not be blended.
     const xmatrix<> waypoints = {{0.0, 0.0}, {0.2, 0.1}, {0.6, 0.3}};
     const auto opts = path::options{}.set_max_blend_deviation(0.1);
     const path p = path::create(waypoints, opts);
@@ -725,13 +723,14 @@ BOOST_AUTO_TEST_CASE(exact_collinear_off_axis_no_blend) {
     validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
 }
 
-// The same in six dimensions, for RSDK-15000. The third waypoint is exactly four times the second, so the
-// corner is collinear in floating point, not only in the reals.
+// The same in six dimensions, for RSDK-15000.
 BOOST_AUTO_TEST_CASE(exact_collinear_off_axis_no_blend_6dof) {
     using namespace viam::trajex::totg;
     const xvector<> second = {-0.2, -0.66, -0.33, 0.19, 0.65, 0.15};
     xmatrix<> waypoints = xt::zeros<double>({std::size_t{3}, std::size_t{6}});
     xt::view(waypoints, 1, xt::all()) = second;
+
+    // Scaling by four is exact, so the corner is collinear in floating point, not only in the reals.
     xt::view(waypoints, 2, xt::all()) = 4.0 * second;
     const auto opts = path::options{}.set_max_blend_deviation(0.1);
     const path p = path::create(waypoints, opts);
@@ -739,15 +738,14 @@ BOOST_AUTO_TEST_CASE(exact_collinear_off_axis_no_blend_6dof) {
     validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
 }
 
-// Colinearization usually drops an exactly collinear waypoint, but it can keep one, since a greedy walk may
-// end a run on a waypoint that a longer chord would have covered. Every waypoint here is on one line except
-// the third and fifth, which sit inside the tube on opposite sides of it. From the first waypoint,
-// colinearization drops the second and third. It stops at the fourth, because the chord on to the fifth would
-// leave the third outside the tube. From the fourth it drops the rest. It keeps the first, fourth and last,
-// all on the line, though the chord from first to last would have covered everything. The corner at the
-// fourth is therefore exactly collinear, which is the corner RSDK-15000 throws on.
+// Colinearization is greedy, so it can keep an exactly collinear waypoint that a longer chord would have
+// covered. The corner it leaves there is the one RSDK-15000 throws on.
 BOOST_AUTO_TEST_CASE(exact_collinear_corner_left_by_colinearization_no_blend) {
     using namespace viam::trajex::totg;
+
+    // All on one line except the third and fifth, which sit inside the tube on opposite sides of it.
+    // Colinearization keeps the fourth, because the chord from the first on to the fifth would leave the
+    // third outside the tube.
     const xmatrix<> waypoints = {
         {0.0, 0.0},
         {0.39019678406885461, -0.40812289779510835},
