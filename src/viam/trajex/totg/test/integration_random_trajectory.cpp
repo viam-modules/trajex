@@ -158,8 +158,8 @@ trajectory_test_fixture make_random_fixture(uint64_t seed,
     }
     fixture.path_opts.set_min_blend_curvature(min_blend_curvature).set_max_blend_curvature(max_blend_curvature);
 
-    // TODO(RSDK-12981): Hold the random tests to tolerances, and add joint kinematic validation, once backward
-    // integration correctness is resolved. Until then they check determinism, not accuracy.
+    // TODO(RSDK-13624): Hold the random tests to tolerances, and add joint kinematic validation. Until then they
+    // check determinism, not accuracy.
     fixture.validation = validation_tolerances::uniform(tolerances::disabled());
 
     if (setup_fn.has_value()) {
