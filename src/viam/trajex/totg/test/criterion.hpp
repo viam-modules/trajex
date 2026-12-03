@@ -120,8 +120,8 @@ struct across_step {
     friend std::ostream& operator<<(std::ostream& os, const across_step& where);
 };
 
-/// One joint at an integration point, on one side of it. A point exactly on a segment boundary departs on the
-/// outgoing segment and arrives on the incoming one, and the path's second derivative jumps between them.
+/// One joint at an integration point, on one side of it. The path's second derivative jumps at a segment
+/// boundary. A point exactly on one departs on the outgoing segment and arrives on the incoming one.
 struct at_point_joint {
     enum side : std::uint8_t {
         k_departure,
@@ -187,9 +187,9 @@ struct tolerances {
     std::optional<struct required> required = std::nullopt;
 };
 
-/// What judging measurements against tolerances found wrong, if anything, and the required tolerance that
-/// would mitigate it. A verdict is true when nothing is wrong. Judging is pure, so its rules can be tested on
-/// plain numbers. Reporting a failed verdict is a separate step.
+/// The outcome of judging measurements against tolerances. It holds what judging found wrong, if anything,
+/// and the required tolerance that would mitigate it. A verdict is true when nothing is wrong. Judging is
+/// pure, so its rules can be tested on plain numbers. Reporting a failed verdict is a separate step.
 struct verdict {
     enum problem : std::uint8_t {
         k_required_not_above_desired,
@@ -208,17 +208,15 @@ struct verdict {
     /// and would hide an improvement. Expected violation counts get the same window, plus two.
     ///
     /// The window is a ratio, so it is the same width at every scale. With `needed` at 5%, R may be anywhere
-    /// from 5% to 7.5%. The mitigation is then 6.1% (see mitigation_for), which stays quiet while `needed` is
-    /// between about 4.07% and 6.1%.
+    /// from 5% to 7.5%. A mitigation (see mitigation_for) sits at its geometric middle, 6.1%. From there
+    /// `needed` can rise by about 22% or fall by about 18% before the criterion fails again.
     ///
-    /// This is a tunable that trades noise against sensitivity. At 1.5 a mitigation sits at about 1.22 times
-    /// `needed`, so `needed` can rise by about 22% or fall by about 18% before the criterion fails again. That
-    /// seems about right for now. Debug and Release builds measure identically, and the drift between macOS
-    /// arm64 and Linux amd64 fits inside the window. Meanwhile a real numerical change that moved the largest
-    /// needed tolerances by factors of 0.72 and 1.37 failed criteria, while factors between 0.84 and 1.13 did
-    /// not. Lower it if drift stays this small and we want to notice smaller improvements, at the cost of
-    /// updating overrides more often. Raise it if a new platform, compiler or unrelated change starts failing
-    /// criteria for nothing.
+    /// This is a tunable that trades noise against sensitivity. At 1.5 it seems about right for now. Debug and
+    /// Release builds measure identically, and the drift between macOS arm64 and Linux amd64 fits inside the
+    /// window. Meanwhile a real numerical change that moved the largest needed tolerances by factors of 0.72
+    /// and 1.37 failed criteria, while factors between 0.84 and 1.13 did not. Lower it if drift stays this
+    /// small and we want to notice smaller improvements, at the cost of updating overrides more often. Raise it
+    /// if a new platform, compiler or unrelated change starts failing criteria for nothing.
     static constexpr double k_window = 1.5;
 
     /// The required tolerance at the middle of the window for these measurements, its percent rounded to two
@@ -325,7 +323,8 @@ class criterion {
 void report_failure(const std::string& message);
 
 /// Returns the message reporting a criterion's failed verdict. It names the problems, the tolerances, what was
-/// measured, the mitigation if there is one, and the first violation and the worst check.
+/// measured, whether that is a regression or an improvement, the mitigation if there is one, and the first
+/// violation and the worst check.
 template <typename Where, typename Comparison>
 std::string failure_message(const criterion<Where, Comparison>& c, const verdict& v) {
     // Formatted here rather than streamed into the framework, which would print bare doubles at its own

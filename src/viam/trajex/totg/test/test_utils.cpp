@@ -711,7 +711,8 @@ void validate_joint_kinematics(const trajectory& traj,
         // exactly on one, where f'' jumps. Each point departs on the outgoing segment with its own s_ddot, and
         // arrives on the incoming segment with the previous point's s_ddot. We check acceleration on both sides
         // of every point, because the acceleration chosen at one point must still hold where its step lands.
-        // Velocity only differs between the sides at a boundary, so we check its arrival side only there.
+        // Velocity only differs between the sides at a boundary, so we check its arrival side only there and at
+        // the last point, which has no departure side.
         const auto& points = traj.get_integration_points();
         const auto& p = traj.path();
 
