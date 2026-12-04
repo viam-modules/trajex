@@ -585,9 +585,10 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
         verify(time_increasing, s_increasing);
 
         // Phase plane constraints (velocity limits and acceleration bounds)
-        criterion<at_point, limit_comparison> phase_plane_velocity{"phase-plane velocity limit", tolerances.phase_plane_velocity};
-        criterion<at_point, band_comparison> phase_plane_acceleration{"phase-plane acceleration bounds",
-                                                                      tolerances.phase_plane_acceleration};
+        criterion<at_point, limit_comparison> phase_plane_point_velocity{"phase-plane velocity limit",
+                                                                         tolerances.phase_plane_point_velocity};
+        criterion<at_point, band_comparison> phase_plane_point_acceleration{"phase-plane acceleration bounds",
+                                                                            tolerances.phase_plane_point_acceleration};
         auto cursor = p.create_cursor(arc_length{0.0});
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
@@ -596,15 +597,15 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
 
             const auto limits = traj.get_velocity_limits(cursor);
             const auto s_dot_limit = std::min(static_cast<double>(limits.s_dot_max_vel), static_cast<double>(limits.s_dot_max_acc));
-            phase_plane_velocity.add(where, {.value = static_cast<double>(pt.s_dot), .limit = s_dot_limit});
+            phase_plane_point_velocity.add(where, {.value = static_cast<double>(pt.s_dot), .limit = s_dot_limit});
 
             const auto bounds = traj.get_acceleration_bounds(cursor, pt.s_dot);
-            phase_plane_acceleration.add(where,
-                                         {.value = static_cast<double>(pt.s_ddot),
-                                          .lower = static_cast<double>(bounds.s_ddot_min),
-                                          .upper = static_cast<double>(bounds.s_ddot_max)});
+            phase_plane_point_acceleration.add(where,
+                                               {.value = static_cast<double>(pt.s_ddot),
+                                                .lower = static_cast<double>(bounds.s_ddot_min),
+                                                .upper = static_cast<double>(bounds.s_ddot_max)});
         }
-        verify(phase_plane_velocity, phase_plane_acceleration);
+        verify(phase_plane_point_velocity, phase_plane_point_acceleration);
 
         // Integration point kinematic consistency
         //
@@ -612,8 +613,10 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
         // Starting from point i with (s, s_dot, s_ddot), constant-acceleration integration
         // should approximately reach point i+1's (s, s_dot). This checks that the stored
         // acceleration values and time steps produce the claimed trajectory.
-        criterion<across_step, close_comparison> position_consistency{"position consistency", tolerances.position_consistency};
-        criterion<across_step, close_comparison> velocity_consistency{"velocity consistency", tolerances.velocity_consistency};
+        criterion<across_step, close_comparison> phase_plane_step_position_consistency{"position consistency",
+                                                                                       tolerances.phase_plane_step_position_consistency};
+        criterion<across_step, close_comparison> phase_plane_step_velocity_consistency{"velocity consistency",
+                                                                                       tolerances.phase_plane_step_velocity_consistency};
         criterion<across_step, ordered_comparison<std::less<>>> near_zero_velocity_consistency{
             "velocity consistency near zero (absolute, 1e-9)"};
         for (size_t i = 0; i + 1 < points.size(); ++i) {
@@ -627,7 +630,7 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
             const auto predicted_s_dot = curr.s_dot + (curr.s_ddot * dt);
             const auto predicted_s = curr.s + (curr.s_dot * dt) + (0.5 * (curr.s_ddot * dt) * dt);
 
-            position_consistency.add(where, {.a = static_cast<double>(predicted_s), .b = static_cast<double>(next.s)});
+            phase_plane_step_position_consistency.add(where, {.a = static_cast<double>(predicted_s), .b = static_cast<double>(next.s)});
 
             // Near zero, a relative comparison would divide by almost nothing, so the velocity is compared
             // absolutely there instead.
@@ -636,10 +639,10 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
             if (std::abs(next_s_dot) < 1e-9) {
                 near_zero_velocity_consistency.add(where, {std::abs(predicted - next_s_dot), 1e-9});
             } else {
-                velocity_consistency.add(where, {.a = predicted, .b = next_s_dot});
+                phase_plane_step_velocity_consistency.add(where, {.a = predicted, .b = next_s_dot});
             }
         }
-        verify(position_consistency, velocity_consistency, near_zero_velocity_consistency);
+        verify(phase_plane_step_position_consistency, phase_plane_step_velocity_consistency, near_zero_velocity_consistency);
     }
 }
 
@@ -670,10 +673,10 @@ void validate_joint_kinematics(const trajectory& traj,
         const double sample_hz = 2.5 / traj.get_options().delta.count();
         auto sampler = uniform_sampler::quantized_for_trajectory(traj, viam::trajex::types::hertz{sample_hz});
 
-        criterion<at_sample_joint, limit_comparison> joint_velocity{"joint velocity", tolerances.joint_velocity};
-        criterion<at_sample_joint, limit_comparison> joint_acceleration{"joint acceleration", tolerances.joint_acceleration};
-        criterion<across_samples_joint, limit_comparison> finite_difference_acceleration{"finite-difference joint acceleration",
-                                                                                         tolerances.finite_difference_acceleration};
+        criterion<at_sample_joint, limit_comparison> joint_sample_velocity{"joint velocity", tolerances.joint_sample_velocity};
+        criterion<at_sample_joint, limit_comparison> joint_sample_acceleration{"joint acceleration", tolerances.joint_sample_acceleration};
+        criterion<across_samples_joint, limit_comparison> joint_sample_finite_difference_acceleration{
+            "finite-difference joint acceleration", tolerances.joint_sample_finite_difference_acceleration};
         criterion<across_samples_joint, ordered_comparison<std::less_equal<>>> position_velocity_consistency{
             "joint position/velocity consistency (absolute, 10 * max_acceleration * dt)"};
 
@@ -681,8 +684,8 @@ void validate_joint_kinematics(const trajectory& traj,
         for (const auto& s : traj.samples(sampler)) {
             for (size_t i = 0; i < dof; ++i) {
                 const auto at = at_sample_joint{.t = s.time, .joint = i};
-                joint_velocity.add(at, {.value = std::abs(s.velocity(i)), .limit = max_velocity(i)});
-                joint_acceleration.add(at, {.value = std::abs(s.acceleration(i)), .limit = max_acceleration(i)});
+                joint_sample_velocity.add(at, {.value = std::abs(s.velocity(i)), .limit = max_velocity(i)});
+                joint_sample_acceleration.add(at, {.value = std::abs(s.acceleration(i)), .limit = max_acceleration(i)});
 
                 if (!prev) {
                     continue;
@@ -691,7 +694,7 @@ void validate_joint_kinematics(const trajectory& traj,
                 const auto dt = (s.time - prev->time).count();
 
                 const auto delta_v = std::abs(s.velocity(i) - prev->velocity(i));
-                finite_difference_acceleration.add(across, {.value = delta_v / dt, .limit = max_acceleration(i)});
+                joint_sample_finite_difference_acceleration.add(across, {.value = delta_v / dt, .limit = max_acceleration(i)});
 
                 // Trapezoidal velocity estimate from position; error is O(accel*dt).
                 const auto pos_fd = (s.configuration(i) - prev->configuration(i)) / dt;
@@ -700,7 +703,8 @@ void validate_joint_kinematics(const trajectory& traj,
             }
             prev = s;
         }
-        verify(joint_velocity, joint_acceleration, finite_difference_acceleration, position_velocity_consistency);
+        verify(
+            joint_sample_velocity, joint_sample_acceleration, joint_sample_finite_difference_acceleration, position_velocity_consistency);
 
         // At integration points the joint kinematics are exact. Velocity is f'(s) * s_dot, and acceleration is
         // f'(s) * s_ddot + f''(s) * s_dot^2. Steps are quantized onto segment boundaries, so many points sit
@@ -713,11 +717,11 @@ void validate_joint_kinematics(const trajectory& traj,
         const auto& p = traj.path();
 
         using point_joint_criterion = criterion<at_point_joint, limit_comparison>;
-        auto point_joint_velocity = point_joint_criterion{"joint velocity at integration points", tolerances.point_joint_velocity};
-        auto point_joint_acceleration_departure =
-            point_joint_criterion{"joint acceleration departing integration points", tolerances.point_joint_acceleration_departure};
-        auto point_joint_acceleration_arrival =
-            point_joint_criterion{"joint acceleration arriving at integration points", tolerances.point_joint_acceleration_arrival};
+        auto joint_point_velocity = point_joint_criterion{"joint velocity at integration points", tolerances.joint_point_velocity};
+        auto joint_point_acceleration_departure =
+            point_joint_criterion{"joint acceleration departing integration points", tolerances.joint_point_acceleration_departure};
+        auto joint_point_acceleration_arrival =
+            point_joint_criterion{"joint acceleration arriving at integration points", tolerances.joint_point_acceleration_arrival};
 
         auto tangent = std::vector<double>(dof);
         auto curvature = std::vector<double>(dof);
@@ -737,7 +741,7 @@ void validate_joint_kinematics(const trajectory& traj,
                 for (size_t j = 0; j < dof; ++j) {
                     const auto where = at_point_joint{.index = i, .s = pt.s, .joint = j, .side = side};
                     if (check_velocity) {
-                        point_joint_velocity.add(where, {.value = std::abs(tangent[j] * s_dot), .limit = max_velocity(j)});
+                        joint_point_velocity.add(where, {.value = std::abs(tangent[j] * s_dot), .limit = max_velocity(j)});
                     }
                     acceleration.add(
                         where, {.value = std::abs((tangent[j] * s_ddot) + (curvature[j] * s_dot * s_dot)), .limit = max_acceleration(j)});
@@ -752,17 +756,17 @@ void validate_joint_kinematics(const trajectory& traj,
             const auto on_boundary = !last && cursor.base() != p.begin() && pt.s == view.start();
 
             if (!last) {
-                add_side(view, at_point_joint::k_departure, static_cast<double>(pt.s_ddot), point_joint_acceleration_departure, true);
+                add_side(view, at_point_joint::k_departure, static_cast<double>(pt.s_ddot), joint_point_acceleration_departure, true);
             }
             if (!first) {
                 add_side(on_boundary ? *std::prev(cursor.base()) : view,
                          at_point_joint::k_arrival,
                          static_cast<double>(points[i - 1].s_ddot),
-                         point_joint_acceleration_arrival,
+                         joint_point_acceleration_arrival,
                          on_boundary || last);
             }
         }
-        verify(point_joint_velocity, point_joint_acceleration_departure, point_joint_acceleration_arrival);
+        verify(joint_point_velocity, joint_point_acceleration_departure, joint_point_acceleration_arrival);
     }
 }
 

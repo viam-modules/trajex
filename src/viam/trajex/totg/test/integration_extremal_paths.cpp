@@ -202,7 +202,7 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_loose_tight, EXTREMAL_DATA(2), pro
     // TODO(RSDK-13890): Remove these required tolerances.
     if (profile.name == "all_accel_constrained") {
         fixture.validation = {
-            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.13, .violations = 3}}},
         };
     }
@@ -245,7 +245,7 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_tight_loose, EXTREMAL_DATA(2), pro
     // TODO(RSDK-13890): Remove these required tolerances.
     if (profile.name == "all_accel_constrained") {
         fixture.validation = {
-            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.13, .violations = 3}}},
         };
     }
@@ -329,10 +329,10 @@ BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1.6, .violations = 419}}},
-        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                           .required = {{.percent = 1.2, .violations = 466}}},
-        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1.6, .violations = 419}}},
+        .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                                        .required = {{.percent = 1.2, .violations = 466}}},
+        .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                              .required = {{.percent = 1.7, .violations = 265}}},
     };
 

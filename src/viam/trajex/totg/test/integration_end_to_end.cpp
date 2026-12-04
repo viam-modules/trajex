@@ -417,10 +417,10 @@ BOOST_AUTO_TEST_CASE(RSDK_12979_nondifferentiable_switching_point_requires_zero_
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.24, .violations = 3}}},
-        .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                           .required = {{.percent = 0.14, .violations = 3}}},
-        .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.24, .violations = 3}}},
+        .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                                        .required = {{.percent = 0.14, .violations = 3}}},
+        .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                              .required = {{.percent = 0.32, .violations = 3}}},
     };
 
@@ -513,26 +513,29 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
     // TODO(RSDK-13890): Remove these required tolerances, which differ by profile.
     if (profile.name == "100_vel_100_acc") {
         f.validation = {
-            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.95, .violations = 231}}},
-            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                               .required = {{.percent = 0.63, .violations = 171}}},
-            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+            .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                          .required = {{.percent = 0.95, .violations = 231}}},
+            .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                                            .required = {{.percent = 0.63, .violations = 171}}},
+            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 1.1, .violations = 297}}},
         };
     } else if (profile.name == "150_vel_5_acc") {
         f.validation = {
-            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.14, .violations = 11}}},
-            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                               .required = {{.percent = 0.15, .violations = 3}}},
-            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+            .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                          .required = {{.percent = 0.14, .violations = 11}}},
+            .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                                            .required = {{.percent = 0.15, .violations = 3}}},
+            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.25, .violations = 31}}},
         };
     } else if (profile.name == "5_vel_150_acc") {
         f.validation = {
-            .joint_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.17, .violations = 6}}},
-            .finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                               .required = {{.percent = 0.14, .violations = 5}}},
-            .point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+            .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                          .required = {{.percent = 0.17, .violations = 6}}},
+            .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                                            .required = {{.percent = 0.14, .violations = 5}}},
+            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.2, .violations = 14}}},
         };
     }
