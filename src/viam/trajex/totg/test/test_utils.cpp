@@ -519,18 +519,14 @@ void expectation_observer::on_trajectory_extended(const trajectory& traj, splice
 }
 
 validation_tolerances validation_tolerances::uniform(const tolerances& tolerances) {
-    return {
-        .phase_plane_velocity = tolerances,
-        .phase_plane_acceleration = tolerances,
-        .position_consistency = tolerances,
-        .velocity_consistency = tolerances,
-        .joint_velocity = tolerances,
-        .joint_acceleration = tolerances,
-        .finite_difference_acceleration = tolerances,
-        .point_joint_velocity = tolerances,
-        .point_joint_acceleration_departure = tolerances,
-        .point_joint_acceleration_arrival = tolerances,
-    };
+    // A structured binding must bind every member, so a category added to the struct but not here fails to
+    // compile instead of silently keeping its default.
+    validation_tolerances result;
+    auto& [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9] = result;
+    for (auto* category : {&c0, &c1, &c2, &c3, &c4, &c5, &c6, &c7, &c8, &c9}) {
+        *category = tolerances;
+    }
+    return result;
 }
 
 void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances) {
