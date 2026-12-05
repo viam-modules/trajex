@@ -158,16 +158,16 @@ struct validation_tolerances {
     /// The same tolerances for every category.
     static validation_tolerances uniform(const tolerances& tolerances);
 
-    tolerances phase_plane_velocity = {.desired = k_default_validation_tolerance_percent};
-    tolerances phase_plane_acceleration = {.desired = k_default_validation_tolerance_percent};
-    tolerances position_consistency = {.desired = k_default_validation_tolerance_percent};
-    tolerances velocity_consistency = {.desired = k_default_validation_tolerance_percent};
-    tolerances joint_velocity = {.desired = k_default_validation_tolerance_percent};
-    tolerances joint_acceleration = {.desired = k_default_validation_tolerance_percent};
-    tolerances finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent};
-    tolerances point_joint_velocity = {.desired = k_default_validation_tolerance_percent};
-    tolerances point_joint_acceleration_departure = {.desired = k_default_validation_tolerance_percent};
-    tolerances point_joint_acceleration_arrival = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_step_position_consistency = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_step_velocity_consistency = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_sample_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_point_velocity = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent};
+    tolerances joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent};
 };
 
 /// Validates fundamental trajectory invariants.
