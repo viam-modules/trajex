@@ -417,11 +417,11 @@ BOOST_AUTO_TEST_CASE(RSDK_12979_nondifferentiable_switching_point_requires_zero_
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.24, .violations = 3}}},
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.194, .violations = 1}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                        .required = {{.percent = 0.14, .violations = 3}}},
+                                                        .required = {{.percent = 0.116, .violations = 1}}},
         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 0.32, .violations = 3}}},
+                                             .required = {{.percent = 0.261, .violations = 1}}},
     };
 
     // Very high velocity limits (essentially unconstrained)
@@ -514,29 +514,29 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
     if (profile.name == "100_vel_100_acc") {
         f.validation = {
             .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.95, .violations = 231}}},
+                                          .required = {{.percent = 0.78, .violations = 187}}},
             .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.63, .violations = 171}}},
+                                                            .required = {{.percent = 0.512, .violations = 138}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 1.1, .violations = 297}}},
+                                                 .required = {{.percent = 0.897, .violations = 241}}},
         };
     } else if (profile.name == "150_vel_5_acc") {
         f.validation = {
             .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.14, .violations = 11}}},
+                                          .required = {{.percent = 0.118, .violations = 8}}},
             .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.15, .violations = 3}}},
+                                                            .required = {{.percent = 0.125, .violations = 1}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.25, .violations = 31}}},
+                                                 .required = {{.percent = 0.201, .violations = 24}}},
         };
     } else if (profile.name == "5_vel_150_acc") {
         f.validation = {
             .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.17, .violations = 6}}},
+                                          .required = {{.percent = 0.136, .violations = 4}}},
             .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.14, .violations = 5}}},
+                                                            .required = {{.percent = 0.119, .violations = 3}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.2, .violations = 14}}},
+                                                 .required = {{.percent = 0.162, .violations = 10}}},
         };
     }
 
