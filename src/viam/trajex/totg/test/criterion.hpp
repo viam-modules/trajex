@@ -37,8 +37,10 @@ struct limit_comparison {
     friend std::ostream& operator<<(std::ostream& os, const limit_comparison& comparison);
 };
 
-/// `value` within `[lower, upper]`, widened on both sides by `max(|lower|, |upper|) * tolerance / 100`. The
-/// phase-plane acceleration check.
+/// `value` within `[lower, upper]`, widened on both sides by the band's magnitude times `tolerance / 100`. The
+/// magnitude is `max(|lower|, |upper|)` over the finite bounds. Scaling by the band rather than by the bound
+/// crossed keeps a rounding-sized excess past a bound near zero from reading as a large one. The phase-plane
+/// acceleration check.
 struct band_comparison {
     double value;
     double lower;
@@ -202,25 +204,33 @@ struct verdict {
         k_inconsistent_measurement,
     };
 
-    /// How far a required tolerance may sit above the tolerance the criterion actually needs. Let `needed` be
-    /// its worst check's tolerance_needed(). A criterion with a required tolerance R passes only while
-    /// `needed <= R <= k_window * needed`. Above that window, `needed` is beyond R. Below it, R is too loose
-    /// and would hide an improvement. Expected violation counts get the same window, plus two.
+    /// A required tolerance records what a criterion measured: the tolerance its worst check needed, and how
+    /// many checks exceeded desired. Let `needed` be the worst check's tolerance_needed() and R the recorded
+    /// tolerance. A criterion passes while `needed` stays in a window around its record,
     ///
-    /// The window is a ratio, so it is the same width at every scale. With `needed` at 5%, R may be anywhere
-    /// from 5% to 7.5%. A mitigation (see mitigation_for) sits at its geometric middle, 6.1%. From there
-    /// `needed` can rise by about 22% or fall by about 18% before the criterion fails again.
+    ///     R / k_improvement_threshold <= needed <= k_regression_allowance * R
     ///
-    /// This is a tunable that trades noise against sensitivity. At 1.5 it seems about right for now. Debug and
-    /// Release builds measure identically, and the drift between macOS arm64 and Linux amd64 fits inside the
-    /// window. Meanwhile a real numerical change that moved the largest needed tolerances by factors of 0.72
-    /// and 1.37 failed criteria, while factors between 0.84 and 1.13 did not. Lower it if drift stays this
-    /// small and we want to notice smaller improvements, at the cost of updating overrides more often. Raise it
-    /// if a new platform, compiler or unrelated change starts failing criteria for nothing.
-    static constexpr double k_window = 1.5;
+    /// and these two ratios, one for each edge, are the whole of the allowance for drift. The window is a ratio,
+    /// so it is the same width at every scale. It is deliberately asymmetric.
+    ///
+    /// The upper edge, the regression allowance, is how far `needed` may rise above R before the criterion fails
+    /// as having got worse. It is narrow because we want to know quickly when a change makes a trajectory worse.
+    /// It also has to cover drift between platforms and compilers, which nothing has measured below a factor of
+    /// about 1.2; widen it if a platform starts failing criteria for nothing.
+    ///
+    /// The lower edge, the improvement threshold, is how far `needed` must fall below R before the criterion fails
+    /// so that the improvement can be recorded. Smaller improvements stay inside the window and pass unremarked,
+    /// so that records are updated for changes worth memorializing rather than for noise.
+    ///
+    /// Recorded violation counts are judged against the same window, widened by k_violation_slack on either side
+    /// so that small counts are not fragile.
+    static constexpr double k_regression_allowance = 1.05;
+    static constexpr double k_improvement_threshold = 1.10;
+    static constexpr double k_violation_slack = 1.0;
 
-    /// The required tolerance at the middle of the window for these measurements, its percent rounded to two
-    /// significant figures. Absent when the worst check needs no finite tolerance.
+    /// The required tolerance that records these measurements: the needed percent rounded up to three
+    /// significant figures, which never moves it by as much as the allowances, and the violation count.
+    /// Absent when the worst check needs no finite tolerance.
     static std::optional<struct tolerances::required> mitigation_for(double worst_needed_percent, std::size_t violations);
 
     /// What a verdict is rendered on: the tolerance the worst check needed, absent when nothing was checked,
