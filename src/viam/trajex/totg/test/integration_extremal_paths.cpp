@@ -203,7 +203,7 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_loose_tight, EXTREMAL_DATA(2), pro
     if (profile.name == "all_accel_constrained") {
         fixture.validation = {
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.13, .violations = 3}}},
+                                                 .required = {{.percent = 0.11, .violations = 1}}},
         };
     }
 
@@ -246,7 +246,7 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_tight_loose, EXTREMAL_DATA(2), pro
     if (profile.name == "all_accel_constrained") {
         fixture.validation = {
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.13, .violations = 3}}},
+                                                 .required = {{.percent = 0.11, .violations = 1}}},
         };
     }
 
@@ -329,11 +329,12 @@ BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 1.6, .violations = 419}}},
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                      .required = {{.percent = 1.29, .violations = 341}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                        .required = {{.percent = 1.2, .violations = 466}}},
+                                                        .required = {{.percent = 1.01, .violations = 379}}},
         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 1.7, .violations = 265}}},
+                                             .required = {{.percent = 1.43, .violations = 215}}},
     };
 
     const xvector<> max_velocity = {100.0, 100.0, 100.0, 100.0, 100.0};
