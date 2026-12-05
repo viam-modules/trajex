@@ -105,9 +105,10 @@ bool verdict::improved() const noexcept {
 }
 
 std::optional<struct tolerances::required> verdict::mitigation_for(double worst_needed_percent, std::size_t violations) {
-    // The record is the measurement itself, since judging holds all the allowance for drift. Rounding up keeps
-    // it from sitting below what was measured. A whisker is taken off before rounding so that a measurement
-    // already on the three-figure grid is not pushed to the next step by rounding in the division.
+    // The record is the measurement itself, since judging holds all the allowance for drift. It is rounded up,
+    // less a whisker of a billionth of a step, so that a measurement already on the three-figure grid is not
+    // pushed to the next step by rounding in the division. That can leave it a hair below the measurement,
+    // which no window edge would ever notice.
     if (!std::isfinite(worst_needed_percent) || !(worst_needed_percent > 0.0)) {
         return std::nullopt;
     }
@@ -138,10 +139,9 @@ verdict verdict::render(const tolerances& tolerances, const evidence& evidence) 
             v.problems.push_back(k_beyond_desired);
         }
     } else if (within_desired) {
-        // Just under desired, the criterion would pass without its required tolerance, but a regression the
-        // allowance tolerates could take it back over. Removing the required tolerance there would only invite
-        // it back, so the criterion passes either way. Within desired the violation count is zero by
-        // definition, so it is not judged.
+        // Just under desired, the criterion would pass without its required tolerance, but a regression within
+        // the allowance could take it back over. Rather than have the tolerance removed only to need it again,
+        // let it pass. The violation count is zero within desired by definition, so there is nothing to judge.
         if (!worst_needed_percent || (*worst_needed_percent * k_regression_allowance) <= tolerances.desired) {
             v.problems.push_back(k_required_no_longer_needed);
         }

@@ -204,33 +204,31 @@ struct verdict {
         k_inconsistent_measurement,
     };
 
-    /// A required tolerance records what a criterion measured: the tolerance its worst check needed, and how
-    /// many checks exceeded desired. Let `needed` be the worst check's tolerance_needed() and R the recorded
-    /// tolerance. A criterion passes while `needed` stays in a window around its record,
+    /// A required tolerance R records what a criterion measured: the tolerance its worst check needed, and how
+    /// many of its checks exceeded desired. The criterion passes while `needed`, its worst check's
+    /// tolerance_needed(), stays in a window around that record,
     ///
     ///     R / k_improvement_threshold <= needed <= k_regression_allowance * R
     ///
-    /// and these two ratios, one for each edge, are the whole of the allowance for drift. The window is a ratio,
-    /// so it is the same width at every scale. It is deliberately asymmetric.
+    /// and the two edges are all the allowance for drift there is. The window is a ratio, so it is the same
+    /// width at every scale.
     ///
-    /// The upper edge, the regression allowance, is how far `needed` may rise above R before the criterion fails
-    /// as having got worse. It is narrow because we want to know quickly when a change makes a trajectory worse.
-    /// It also has to cover drift between platforms and compilers, which nothing has measured below a factor of
-    /// about 1.2; widen it if a platform starts failing criteria for nothing.
+    /// The upper edge, the regression allowance, is narrow because we want to know quickly when a change makes
+    /// a trajectory worse. It also has to cover drift between platforms and compilers, which is only known to be
+    /// under a factor of about 1.2. Widen it if a platform starts failing criteria for nothing.
     ///
-    /// The lower edge, the improvement threshold, is how far `needed` must fall below R before the criterion fails
-    /// so that the improvement can be recorded. Smaller improvements stay inside the window and pass unremarked,
-    /// so that records are updated for changes worth memorializing rather than for noise.
+    /// The lower edge, the improvement threshold, is deliberately wider. Records are updated for improvements
+    /// worth memorializing, and smaller ones pass unremarked.
     ///
-    /// Recorded violation counts are judged against the same window, widened by k_violation_slack on either side
-    /// so that small counts are not fragile.
+    /// Violation counts are judged against the same window, widened by k_violation_slack on each side so that
+    /// small counts are not fragile.
     static constexpr double k_regression_allowance = 1.05;
     static constexpr double k_improvement_threshold = 1.10;
     static constexpr double k_violation_slack = 1.0;
 
-    /// The required tolerance that records these measurements: the needed percent rounded up to three
-    /// significant figures, which never moves it by as much as the allowances, and the violation count.
-    /// Absent when the worst check needs no finite tolerance.
+    /// Returns the required tolerance that records these measurements. Its percent is the needed percent rounded
+    /// up to three significant figures, which moves it by less than either edge of the window. Its count is the
+    /// violation count. Returns nothing when the worst check needs no finite tolerance.
     static std::optional<struct tolerances::required> mitigation_for(double worst_needed_percent, std::size_t violations);
 
     /// What a verdict is rendered on: the tolerance the worst check needed, absent when nothing was checked,

@@ -103,7 +103,7 @@ BOOST_AUTO_TEST_CASE(band) {
     check_tolerance_needed(band_comparison{.value = 1.5, .lower = -1.0, .upper = 1.0}, 50.0);
     check_tolerance_needed(band_comparison{.value = -3.0, .lower = -1.0, .upper = 1.0}, 200.0);
 
-    // The band's magnitude sets the scale, whichever bound is crossed: half a unit past either bound of [-3, 1]
+    // The band's magnitude sets the scale, whichever bound is crossed. Half a unit past either bound of [-3, 1]
     // is a sixth of 3.
     check_tolerance_needed(band_comparison{.value = 1.5, .lower = -3.0, .upper = 1.0}, 100.0 / 6.0);
     check_tolerance_needed(band_comparison{.value = -3.5, .lower = -3.0, .upper = 1.0}, 100.0 / 6.0);
@@ -282,9 +282,9 @@ BOOST_AUTO_TEST_CASE(mitigation_records_the_measurement) {
     BOOST_TEST(!verdict::mitigation_for(k_infinity, 3).has_value());
     BOOST_TEST(!verdict::mitigation_for(0.0, 0).has_value());
 
-    // From 1e-4 to just under 1e5, in steps of 7%, a mitigation never sits below the measurement by more than
-    // the whisker taken off before rounding, never above it by as much as one percent, and passes its own
-    // judgement.
+    // Sweep from 1e-4 to just under 1e5 in steps of 7%. Each mitigation should land less than one percent above
+    // the measurement, and no further below it than the whisker taken off before rounding. It should also pass
+    // its own judgement.
     for (int step = 0; step < 307; ++step) {
         const auto worst = 1e-4 * std::pow(1.07, step);
         BOOST_TEST_CONTEXT("worst=" << worst) {
@@ -373,8 +373,8 @@ BOOST_AUTO_TEST_CASE(required_is_no_longer_needed_within_desired) {
 }
 
 BOOST_AUTO_TEST_CASE(required_is_kept_just_under_desired) {
-    // Within the regression allowance below desired, a criterion passes with its required tolerance, and its
-    // recorded count is not held against the count of zero there.
+    // Just under desired, within the regression allowance, a criterion keeps its required tolerance and passes.
+    // Its recorded count is not held against the zero count there.
     check_problems(verdict::render(relaxed(0.1, 0.2, 14), {.worst_needed_percent = 0.098, .violations = 0}), {});
     check_problems(verdict::render(relaxed(0.1, 0.2, 14), {.worst_needed_percent = 0.09, .violations = 0}),
                    {verdict::k_required_no_longer_needed});
