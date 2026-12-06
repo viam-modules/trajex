@@ -159,7 +159,8 @@ struct validation_tolerances {
     static validation_tolerances uniform(const tolerances& tolerances);
 
     tolerances phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent};
-    tolerances phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent};
+    tolerances phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent};
     tolerances phase_plane_step_position_consistency = {.desired = k_default_validation_tolerance_percent};
     tolerances phase_plane_step_velocity_consistency = {.desired = k_default_validation_tolerance_percent};
     tolerances joint_sample_velocity = {.desired = k_default_validation_tolerance_percent};

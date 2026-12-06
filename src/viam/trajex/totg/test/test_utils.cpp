@@ -54,6 +54,33 @@ namespace {
 
 constexpr bool k_log_met_expectations = false;
 
+// The segments on either side of an integration point. A point departs along the outgoing segment and arrives
+// along the incoming one, and away from a boundary they are the same segment. The first point has no arrival
+// side, and the last has no departure side.
+struct point_sides {
+    std::optional<path::segment::view> departure;
+    std::optional<path::segment::view> arrival;
+    bool on_boundary = false;
+};
+
+// The cursor must already be at the point. It resolves a boundary forward, so its view is the departure side.
+// At the end of the path there is no next segment to resolve to, and its view there is the arrival side.
+point_sides sides_of_point(const path& p, const path::cursor& cursor, std::size_t index, std::size_t count) {
+    const auto first = (index == 0);
+    const auto last = (index + 1 == count);
+    const auto view = *cursor;
+
+    point_sides sides;
+    sides.on_boundary = !last && cursor.base() != p.begin() && cursor.position() == view.start();
+    if (!last) {
+        sides.departure = view;
+    }
+    if (!first) {
+        sides.arrival = sides.on_boundary ? *std::prev(cursor.base()) : view;
+    }
+    return sides;
+}
+
 }  // namespace
 
 bool configs_close(const xvector<>& a, const xvector<>& b, double tolerance) {
@@ -522,8 +549,8 @@ validation_tolerances validation_tolerances::uniform(const tolerances& tolerance
     // A structured binding must bind every member, so a category added to the struct but not here fails to
     // compile instead of silently keeping its default.
     validation_tolerances result;
-    auto& [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9] = result;
-    for (auto* category : {&c0, &c1, &c2, &c3, &c4, &c5, &c6, &c7, &c8, &c9}) {
+    auto& [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10] = result;
+    for (auto* category : {&c0, &c1, &c2, &c3, &c4, &c5, &c6, &c7, &c8, &c9, &c10}) {
         *category = tolerances;
     }
     return result;
@@ -584,28 +611,54 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
         }
         verify(time_increasing, s_increasing);
 
-        // Phase plane constraints (velocity limits and acceleration bounds)
+        // Phase plane constraints. A point's s_dot is judged against the velocity limit on the segment it departs
+        // along, and at a boundary or the end of the path against the one it arrived along as well. A point's
+        // s_ddot carries its step, so it is judged at both ends of that step: departing this point along the
+        // outgoing segment, and arriving at the next along the segment the step traversed. The bounds are taken
+        // unchecked, since a point above the acceleration limit curve is a measurement rather than an error.
+        using point_band_criterion = criterion<at_point, band_comparison>;
         criterion<at_point, limit_comparison> phase_plane_point_velocity{"phase-plane velocity limit",
                                                                          tolerances.phase_plane_point_velocity};
-        criterion<at_point, band_comparison> phase_plane_point_acceleration{"phase-plane acceleration bounds",
-                                                                            tolerances.phase_plane_point_acceleration};
+        auto phase_plane_point_acceleration_departure = point_band_criterion{"phase-plane acceleration bounds departing integration points",
+                                                                             tolerances.phase_plane_point_acceleration_departure};
+        auto phase_plane_point_acceleration_arrival = point_band_criterion{"phase-plane acceleration bounds arriving at integration points",
+                                                                           tolerances.phase_plane_point_acceleration_arrival};
         auto cursor = p.create_cursor(arc_length{0.0});
         for (size_t i = 0; i < points.size(); ++i) {
             const auto& pt = points[i];
             cursor.seek(pt.s);
-            const auto where = at_point{.index = i, .s = pt.s};
 
-            const auto limits = traj.get_velocity_limits(cursor);
-            const auto s_dot_limit = std::min(static_cast<double>(limits.s_dot_max_vel), static_cast<double>(limits.s_dot_max_acc));
-            phase_plane_point_velocity.add(where, {.value = static_cast<double>(pt.s_dot), .limit = s_dot_limit});
+            const auto judge_side = [&](const path::segment::view& view,
+                                        enum at_point::side side,
+                                        arc_acceleration s_ddot,
+                                        point_band_criterion& acceleration,
+                                        bool check_velocity) {
+                const auto where = at_point{.index = i, .s = pt.s, .side = side};
+                if (check_velocity) {
+                    const auto limits = traj.get_velocity_limits(view, pt.s);
+                    const auto s_dot_limit = std::min(static_cast<double>(limits.s_dot_max_vel), static_cast<double>(limits.s_dot_max_acc));
+                    phase_plane_point_velocity.add(where, {.value = static_cast<double>(pt.s_dot), .limit = s_dot_limit});
+                }
+                const auto bounds = traj.get_acceleration_bounds_unchecked(view, pt.s, pt.s_dot);
+                acceleration.add(where,
+                                 {.value = static_cast<double>(s_ddot),
+                                  .lower = static_cast<double>(bounds.s_ddot_min),
+                                  .upper = static_cast<double>(bounds.s_ddot_max)});
+            };
 
-            const auto bounds = traj.get_acceleration_bounds(cursor, pt.s_dot);
-            phase_plane_point_acceleration.add(where,
-                                               {.value = static_cast<double>(pt.s_ddot),
-                                                .lower = static_cast<double>(bounds.s_ddot_min),
-                                                .upper = static_cast<double>(bounds.s_ddot_max)});
+            const auto sides = sides_of_point(p, cursor, i, points.size());
+            if (sides.departure) {
+                judge_side(*sides.departure, at_point::k_departure, pt.s_ddot, phase_plane_point_acceleration_departure, true);
+            }
+            if (sides.arrival) {
+                judge_side(*sides.arrival,
+                           at_point::k_arrival,
+                           points[i - 1].s_ddot,
+                           phase_plane_point_acceleration_arrival,
+                           sides.on_boundary || !sides.departure);
+            }
         }
-        verify(phase_plane_point_velocity, phase_plane_point_acceleration);
+        verify(phase_plane_point_velocity, phase_plane_point_acceleration_departure, phase_plane_point_acceleration_arrival);
 
         // Integration point kinematic consistency
         //
@@ -748,22 +801,20 @@ void validate_joint_kinematics(const trajectory& traj,
                 }
             };
 
-            // The cursor resolves a boundary forward, so its view is the departure side. At the end of the path
-            // there is no next segment to resolve to, and its view there is the arrival side.
-            const auto first = (i == 0);
-            const auto last = (i + 1 == points.size());
-            const auto view = *cursor;
-            const auto on_boundary = !last && cursor.base() != p.begin() && pt.s == view.start();
-
-            if (!last) {
-                add_side(view, at_point_joint::k_departure, static_cast<double>(pt.s_ddot), joint_point_acceleration_departure, true);
+            const auto sides = sides_of_point(p, cursor, i, points.size());
+            if (sides.departure) {
+                add_side(*sides.departure,
+                         at_point_joint::k_departure,
+                         static_cast<double>(pt.s_ddot),
+                         joint_point_acceleration_departure,
+                         true);
             }
-            if (!first) {
-                add_side(on_boundary ? *std::prev(cursor.base()) : view,
+            if (sides.arrival) {
+                add_side(*sides.arrival,
                          at_point_joint::k_arrival,
                          static_cast<double>(points[i - 1].s_ddot),
                          joint_point_acceleration_arrival,
-                         on_boundary || last);
+                         sides.on_boundary || !sides.departure);
             }
         }
         verify(joint_point_velocity, joint_point_acceleration_departure, joint_point_acceleration_arrival);

@@ -105,10 +105,16 @@ struct finite_comparison {
 
 // Where a check happens.
 
-/// An integration point.
+/// An integration point. A check that judges one side of it, as at a segment boundary, also records the side.
 struct at_point {
+    enum side : std::uint8_t {
+        k_departure,
+        k_arrival,
+    };
+
     std::size_t index;
     arc_length s;
+    std::optional<enum side> side = std::nullopt;
 
     friend std::ostream& operator<<(std::ostream& os, const at_point& where);
 };
