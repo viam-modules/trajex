@@ -58,7 +58,8 @@ void generate_trajectory_from_replay_file(const std::string& filename, const val
     validate_trajectory_invariants(traj, tolerances);
 
     const struct trajectory::options& opts = traj.get_options();
-    validate_joint_kinematics(traj, opts.max_velocity, opts.max_acceleration, tolerances);
+    const auto& chain = planner.get_config().kinematics_chain;
+    validate_joint_kinematics(traj, opts.max_velocity, opts.max_acceleration, tolerances, chain ? &*chain : nullptr);
 }
 
 }  // namespace

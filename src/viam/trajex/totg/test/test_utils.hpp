@@ -55,24 +55,8 @@ std::array<double, 4> rpy_to_quaternion(double roll, double pitch, double yaw);
 /// replaced did, so the regression tests that use it still run the arm they were written against.
 kinematics::chain gp12_chain();
 
-/// 3xN linear-velocity Jacobian of a planar 2-link arm at joint angles q=[q1,q2].
-/// Rows are [dx; dy; dz]; dz is always 0 (planar). Lengths l1,l2 in metres.
-xmatrix<> planar_2link_jacobian(double l1, double l2, const xvector<>& q);
-
-/// The TCP's linear speed per unit of arc velocity for the planar 2-link, and its derivative along
-/// the path, for tests that build tcp_limits by hand. The derivative is a central difference of
-/// ||planar_2link_jacobian(q) * q_prime|| along the path. Empty where that speed is exactly zero,
-/// as the evaluator contract asks, since the derivative does not exist there.
-std::optional<trajectory::tcp_limits::linear_speed_per_arc_velocity> planar_2link_linear_speed_per_arc_velocity(
-    double l1, double l2, const xvector<>& q, const xvector<>& q_prime, const xvector<>& q_double_prime);
-
-/// Builds tcp_limits for a planar 2-link (l1 = l2 = 1).
-trajectory::tcp_limits planar_2link_tcp_limits(double max_linear_speed);
-
-/// Maximum realized Cartesian TCP speed over a finished trajectory, for a planar 2-link arm.
-/// At each sampled instant the realized TCP velocity is J(q)*q_dot; this returns the peak of
-/// its Euclidean norm. Used to verify a TCP-limited trajectory respects its v_TCP cap.
-double max_realized_tcp_speed(const trajectory& traj, double l1, double l2, int samples = 1000);
+/// A planar arm of two unit links, both joints turning about z, whose TCP is the end of the second link.
+kinematics::chain planar_two_link_chain();
 
 /// Observer that validates expectations as events occur.
 class expectation_observer final : public trajectory::integration_observer {
@@ -169,19 +153,22 @@ struct validation_tolerances {
     tolerances joint_point_velocity = {.desired = k_default_validation_tolerance_percent};
     tolerances joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent};
     tolerances joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent};
+    tolerances tcp_sample_speed = {.desired = k_default_validation_tolerance_percent};
+    tolerances tcp_point_speed = {.desired = k_default_validation_tolerance_percent};
 };
 
 /// Validates fundamental trajectory invariants.
 void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances = {});
 
 /// Validates joint-space kinematic bounds across a dense sampling of the trajectory, and exactly at its
-/// integration points.
+/// integration points, and the TCP speed at both when the trajectory has a TCP limit.
 ///
 /// Checks at integration points:
 ///   - Velocity and acceleration bounds, computed from the path's derivatives. Acceleration is checked as
 ///     the trajectory departs each point, with its s_ddot, and as it arrives, with the previous point's
 ///     s_ddot on the incoming segment. Velocity only differs between the sides at a segment boundary, so
 ///     its arrival side is checked only there
+///   - TCP speed against the TCP limit, computed from the chain, on the same sides as velocity
 ///
 /// Checks at samples:
 ///   - Boundary conditions: zero velocity at start/end, zero acceleration at end
@@ -190,10 +177,15 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
 ///     that the arc-length phase-plane check in validate_trajectory_invariants cannot detect)
 ///   - Position-velocity consistency: finite difference of position should match trapezoidal
 ///     velocity estimate; large discrepancy indicates the two fields are mutually inconsistent
+///   - TCP speed against the TCP limit, computed from the chain
+///
+/// The chain is required when the trajectory has a TCP limit, and validation fails without it. It must
+/// be the chain the limit was built from.
 void validate_joint_kinematics(const trajectory& traj,
                                const xvector<>& max_velocity,
                                const xvector<>& max_acceleration,
-                               const validation_tolerances& tolerances = {});
+                               const validation_tolerances& tolerances = {},
+                               const kinematics::chain* chain = nullptr);
 
 /// Test fixture for trajectory integration tests.
 struct trajectory_test_fixture {

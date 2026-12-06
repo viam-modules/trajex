@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -266,6 +267,28 @@ class VIAM_TRAJEX_TOTG_API chain {
     {
         const xvector<> at_rest = xt::zeros<double>({dof()});
         return forward_kinematics(q, at_rest, at_rest).position;
+    }
+
+    ///
+    /// Computes the linear speed of the chain's last frame at joint positions q and joint velocities
+    /// q_dot.
+    ///
+    /// That is the speed a TCP limit caps. Trajex does not need this itself, since tcp_limits limits
+    /// the speed through its own evaluator. It exists so that a caller can check a trajectory against
+    /// the cap independently of that evaluator.
+    ///
+    /// @param q (N_actuated,) joint positions, in chain order
+    /// @param q_dot (N_actuated,) joint velocities
+    /// @return The speed, in the length unit of the chain's translations per unit of q_dot's time
+    /// @throws std::invalid_argument on a size mismatch, or if q or q_dot is not 1-dimensional
+    ///
+    template <typename Q, typename QD>
+    [[nodiscard]] double end_linear_speed(const Q& q, const QD& q_dot) const
+        requires requires(const Q& qq, const QD& qqd) { this->forward_kinematics(qq, qqd, qqd); }
+    {
+        const xvector<> at_rest = xt::zeros<double>({dof()});
+        const auto velocity = forward_kinematics(q, q_dot, at_rest).linear_velocity;
+        return std::hypot(velocity[0], velocity[1], velocity[2]);
     }
 
    private:

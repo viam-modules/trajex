@@ -201,6 +201,10 @@ std::ostream& operator<<(std::ostream& os, const at_point_joint& where) {
               << " integration point " << where.index << " at s=" << static_cast<double>(where.s);
 }
 
+std::ostream& operator<<(std::ostream& os, const at_sample& where) {
+    return os << "sample at t=" << where.t.count();
+}
+
 std::ostream& operator<<(std::ostream& os, const at_sample_joint& where) {
     return os << "joint " << where.joint << " at t=" << where.t.count();
 }

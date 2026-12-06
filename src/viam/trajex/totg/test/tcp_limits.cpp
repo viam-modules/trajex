@@ -2,6 +2,7 @@
 
 #include <boost/test/tools/floating_point_comparison.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -18,6 +19,7 @@
 #include <viam/trajex/totg/test/test_utils.hpp>
 #include <viam/trajex/totg/tools/json_serialization.hpp>
 #include <viam/trajex/totg/trajectory.hpp>
+#include <viam/trajex/totg/uniform_sampler.hpp>
 #include <viam/trajex/types/xt.hpp>
 
 namespace viam::trajex::totg {
@@ -35,6 +37,25 @@ inline trajectory::options base_2dof_options() {
     return trajectory::options{.max_velocity = xvector<>{100.0, 100.0}, .max_acceleration = xvector<>{1000.0, 1000.0}};
 }
 
+// The TCP limit these tests apply, to the planar two-link arm.
+trajectory::tcp_limits planar_tcp_limits(double max_linear_speed) {
+    return trajectory::tcp_limits::from(test::planar_two_link_chain(), max_linear_speed);
+}
+
+// The fastest the planar arm's TCP moves over a finished trajectory. The samples are spaced evenly
+// over the whole duration, and the last lands exactly on the end, where stamping artifacts at the
+// terminal instant would show.
+double max_sampled_tcp_speed(const trajectory& traj, int samples = 1000) {
+    const auto chain = test::planar_two_link_chain();
+    double peak = 0.0;
+    uniform_sampler sampler{static_cast<std::size_t>(samples) + 1};
+    auto cursor = traj.create_cursor();
+    while (const auto sample = sampler.next(cursor)) {
+        peak = std::max(peak, chain.end_linear_speed(sample->configuration, sample->velocity));
+    }
+    return peak;
+}
+
 }  // namespace
 
 BOOST_AUTO_TEST_SUITE(tcp_limits_tests)
@@ -46,7 +67,7 @@ BOOST_AUTO_TEST_CASE(create_rejects_bad_tcp_limit) {
     // non-positive or non-finite max_linear_speed
     for (const double bad : {0.0, -0.5, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
         BOOST_TEST_CONTEXT("max_linear_speed=" << bad) {
-            opt.tcp = test::planar_2link_tcp_limits(bad);
+            opt.tcp = planar_tcp_limits(bad);
             BOOST_CHECK_THROW(static_cast<void>(trajectory::create(p, opt)), std::invalid_argument);
         }
     }
@@ -58,14 +79,12 @@ BOOST_AUTO_TEST_CASE(create_rejects_bad_tcp_limit) {
     // default-initialized limit with only the evaluator filled in: max_linear_speed is
     // zero-initialized, so validation must reject it deterministically
     trajectory::tcp_limits default_init;
-    default_init.evaluator = [](const xvector<>& q, const xvector<>& qp, const xvector<>& qpp) {
-        return test::planar_2link_linear_speed_per_arc_velocity(1.0, 1.0, q, qp, qpp);
-    };
+    default_init.evaluator = planar_tcp_limits(1.0).evaluator;
     opt.tcp = default_init;
     BOOST_CHECK_THROW(static_cast<void>(trajectory::create(p, opt)), std::invalid_argument);
 
     // valid tcp must NOT throw on construction
-    opt.tcp = test::planar_2link_tcp_limits(0.5);
+    opt.tcp = planar_tcp_limits(0.5);
     BOOST_CHECK_NO_THROW(static_cast<void>(trajectory::create(p, opt)));
 }
 
@@ -73,12 +92,12 @@ BOOST_AUTO_TEST_CASE(create_rejects_bad_tcp_limit) {
 // get_velocity_limit_components. A straight joint-space path has a constant tangent, so placing a
 // known (q, tangent) pair under the cursor at the path midpoint lets us read the raw component.
 BOOST_AUTO_TEST_CASE(tcp_velocity_component_basic_and_singularity) {
-    // planar_2link_jacobian(1,1,[0,0]) = [[0,0],[2,1],[0,0]]. Straight path along [1,0] through
+    // The planar arm's linear Jacobian at q=[0,0] is [[0,0],[2,1],[0,0]]. Straight path along [1,0] through
     // q=[0,0]: J*tangent = [0,2,0], norm 2 -> limit = 0.5/2 = 0.25.
     {
         const path p = path::create(xmatrix<>{{-1.0, 0.0}, {1.0, 0.0}});
         auto opt = base_2dof_options();
-        opt.tcp = test::planar_2link_tcp_limits(0.5);
+        opt.tcp = planar_tcp_limits(0.5);
         const auto traj = trajectory::create(p, opt);
         const auto c = traj.path().create_cursor(arc_length{static_cast<double>(traj.path().length()) * 0.5});
         BOOST_TEST(static_cast<double>(traj.get_velocity_limit_components(c).tcp) == 0.25, boost::test_tools::tolerance(1e-9));
@@ -89,7 +108,7 @@ BOOST_AUTO_TEST_CASE(tcp_velocity_component_basic_and_singularity) {
     {
         const path p = path::create(xmatrix<>{{-1.0, 2.0}, {1.0, -2.0}});
         auto opt = base_2dof_options();
-        opt.tcp = test::planar_2link_tcp_limits(0.5);
+        opt.tcp = planar_tcp_limits(0.5);
         const auto traj = trajectory::create(p, opt);
         const auto c = traj.path().create_cursor(arc_length{static_cast<double>(traj.path().length()) * 0.5});
         BOOST_TEST(std::isinf(static_cast<double>(traj.get_velocity_limit_components(c).tcp)));
@@ -108,7 +127,7 @@ BOOST_AUTO_TEST_CASE(benign_crossover_respects_tcp_limit) {
     const xmatrix<> waypoints = {{0.0, 0.0}, {1.0, 2.0}};
     const path p = path::create(waypoints);
     auto opt = trajectory::options{.max_velocity = xvector<>{0.6, 0.6}, .max_acceleration = xvector<>{1000.0, 1000.0}};
-    opt.tcp = test::planar_2link_tcp_limits(1.0);
+    opt.tcp = planar_tcp_limits(1.0);
     const auto traj = trajectory::create(p, opt);
 
     // Sanity: the combined curve really does switch active constraint along this segment. The
@@ -131,7 +150,7 @@ BOOST_AUTO_TEST_CASE(benign_crossover_respects_tcp_limit) {
     BOOST_REQUIRE_MESSAGE(flips >= 1, "test path must contain a genuine joint<->TCP crossing");
 
     // The benign crossing yields a feasible trajectory whose realized TCP speed respects the cap.
-    BOOST_TEST(test::max_realized_tcp_speed(traj, 1.0, 1.0) <= 1.0 + 1e-3);
+    BOOST_TEST(max_sampled_tcp_speed(traj) <= 1.0 + 1e-3);
 }
 
 // Backward integration must survive a TCP dip-and-recovery: a path that drives q2 through a
@@ -159,11 +178,11 @@ BOOST_AUTO_TEST_CASE(tcp_dip_and_recovery_produces_feasible_trajectory) {
     for (const auto& tc : cases) {
         const path p = path::create(tc.wp);
         auto opt = trajectory::options{.max_velocity = xvector<>{tc.V, tc.V}, .max_acceleration = xvector<>{tc.A, tc.A}};
-        opt.tcp = test::planar_2link_tcp_limits(tc.vt);
+        opt.tcp = planar_tcp_limits(tc.vt);
 
         // create() must not throw on the dip-and-recovery (uncaught throw fails the case).
         const auto traj = trajectory::create(p, opt);
-        const double peak = test::max_realized_tcp_speed(traj, 1.0, 1.0);
+        const double peak = max_sampled_tcp_speed(traj);
         BOOST_TEST(peak <= tc.vt + 1e-3);
     }
 }
@@ -175,10 +194,10 @@ BOOST_AUTO_TEST_CASE(tcp_dip_and_recovery_produces_feasible_trajectory) {
 BOOST_AUTO_TEST_CASE(tcp_limit_respected_end_to_end) {
     const path p = path::create(xmatrix<>{{0.0, 2.0}, {10.0, 0.0}});
     auto opt = trajectory::options{.max_velocity = xvector<>{100.0, 100.0}, .max_acceleration = xvector<>{0.05, 0.05}};
-    opt.tcp = test::planar_2link_tcp_limits(0.3);
+    opt.tcp = planar_tcp_limits(0.3);
 
     const auto traj = trajectory::create(p, opt);
-    BOOST_TEST(test::max_realized_tcp_speed(traj, 1.0, 1.0, 4000) <= 0.3 + 1e-3);
+    BOOST_TEST(max_sampled_tcp_speed(traj, 4000) <= 0.3 + 1e-3);
 }
 
 // A TCP limit so loose it never binds must reproduce the joint-only baseline exactly: the
@@ -189,7 +208,7 @@ BOOST_AUTO_TEST_CASE(loose_tcp_matches_joint_only_baseline) {
     const auto baseline = trajectory::create(p, base);
 
     auto with_loose = base;
-    with_loose.tcp = test::planar_2link_tcp_limits(1.0e6);
+    with_loose.tcp = planar_tcp_limits(1.0e6);
     const auto loose = trajectory::create(p, with_loose);
 
     BOOST_TEST(loose.duration().count() == baseline.duration().count(), boost::test_tools::tolerance(1e-12));
@@ -206,7 +225,7 @@ BOOST_AUTO_TEST_CASE(steep_falling_crossing_respects_tcp_limit) {
     // joint limit (0.35/max|f'|) sits inside the TCP curve's range along the path, so joint is
     // active early (TCP above it) and TCP active later (TCP falls below), a genuine crossing.
     auto opt = trajectory::options{.max_velocity = xvector<>{0.35, 0.35}, .max_acceleration = xvector<>{0.02, 0.02}};
-    opt.tcp = test::planar_2link_tcp_limits(0.3);
+    opt.tcp = planar_tcp_limits(0.3);
     const auto traj = trajectory::create(p, opt);
 
     // Confirm the path actually contains a joint<->TCP crossing: the smaller of the public joint
@@ -228,7 +247,7 @@ BOOST_AUTO_TEST_CASE(steep_falling_crossing_respects_tcp_limit) {
     BOOST_REQUIRE_MESSAGE(flips >= 1, "arbiter path must contain a genuine joint<->TCP crossing");
 
     // The realized TCP speed is held at the cap end-to-end.
-    BOOST_TEST(test::max_realized_tcp_speed(traj, 1.0, 1.0, 4000) <= 0.3 + 1e-3);
+    BOOST_TEST(max_sampled_tcp_speed(traj, 4000) <= 0.3 + 1e-3);
 }
 
 // The terminal integration point must carry a finite acceleration, and the trajectory must be
@@ -244,7 +263,7 @@ BOOST_AUTO_TEST_CASE(terminal_acceleration_finite_and_sampleable_at_exact_durati
     for (const double cap : {0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0}) {
         const path p = path::create(xmatrix<>{{0.0, 2.0}, {10.0, 0.0}});
         auto opt = trajectory::options{.max_velocity = xvector<>{100.0, 100.0}, .max_acceleration = xvector<>{0.05, 0.05}};
-        opt.tcp = test::planar_2link_tcp_limits(cap);
+        opt.tcp = planar_tcp_limits(cap);
 
         const auto traj = trajectory::create(p, opt);
         BOOST_TEST_CONTEXT("cap=" << cap) {
@@ -259,7 +278,7 @@ BOOST_AUTO_TEST_CASE(terminal_acceleration_finite_and_sampleable_at_exact_durati
 BOOST_AUTO_TEST_CASE(velocity_limit_components_separate_joint_and_tcp) {
     const path p = make_2dof_path();
     auto opt = base_2dof_options();  // joints effectively unconstrained (max_velocity 100)
-    opt.tcp = test::planar_2link_tcp_limits(0.1);
+    opt.tcp = planar_tcp_limits(0.1);
     const auto traj = trajectory::create(p, opt);
     auto cursor = traj.path().create_cursor(arc_length{static_cast<double>(traj.path().length()) * 0.5});
 
@@ -298,7 +317,7 @@ BOOST_AUTO_TEST_CASE(serialized_trajectory_records_tcp_cap) {
     };
 
     auto capped = base_2dof_options();
-    capped.tcp = test::planar_2link_tcp_limits(0.1);
+    capped.tcp = planar_tcp_limits(0.1);
     const auto capped_metadata = metadata_of(capped);
     BOOST_REQUIRE(capped_metadata.isMember("tcp_max_linear_speed"));
     BOOST_TEST(capped_metadata["tcp_max_linear_speed"].asDouble() == 0.1);
@@ -311,7 +330,7 @@ BOOST_AUTO_TEST_CASE(serialized_trajectory_records_tcp_cap) {
 BOOST_AUTO_TEST_CASE(serialized_trajectory_exposes_tcp_limit_curve) {
     const path p = make_2dof_path();
     auto opt = base_2dof_options();
-    opt.tcp = test::planar_2link_tcp_limits(0.1);
+    opt.tcp = planar_tcp_limits(0.1);
     trajectory_integration_event_collector collector;
     opt.observer = &collector;
     const auto traj = trajectory::create(p, opt);
@@ -367,7 +386,7 @@ BOOST_AUTO_TEST_CASE(integration_points_respect_combined_velocity_limit) {
     for (const auto& tc : cases) {
         const path p = path::create(tc.wp);
         auto opt = trajectory::options{.max_velocity = xvector<>{tc.V, tc.V}, .max_acceleration = xvector<>{tc.A, tc.A}};
-        opt.tcp = test::planar_2link_tcp_limits(tc.vt);
+        opt.tcp = planar_tcp_limits(tc.vt);
         const auto traj = trajectory::create(p, opt);
 
         for (const auto& ip : traj.get_integration_points()) {
@@ -391,8 +410,8 @@ BOOST_AUTO_TEST_CASE(tcp_non_finite_limit_slope_throws) {
     opt.tcp = trajectory::tcp_limits{
         .max_linear_speed = 0.3,
         .evaluator =
-            [](const xvector<>& q, const xvector<>& q_prime, const xvector<>& q_double_prime) {
-                auto r = test::planar_2link_linear_speed_per_arc_velocity(1.0, 1.0, q, q_prime, q_double_prime);
+            [planar = planar_tcp_limits(0.3).evaluator](const xvector<>& q, const xvector<>& q_prime, const xvector<>& q_double_prime) {
+                auto r = planar(q, q_prime, q_double_prime);
                 if (r) {
                     r->arc_length_derivative = std::numeric_limits<double>::quiet_NaN();
                 }

@@ -653,6 +653,7 @@ BOOST_AUTO_TEST_CASE(evaluation_refuses_a_rank_that_is_not_one) {
     const auto evaluable = [&]<typename T>() { return requires(const T& t) { chain.jacobian(t); }; };
     const auto linear_evaluable = [&]<typename T>() { return requires(const T& t) { chain.linear_jacobian(t); }; };
     const auto position_evaluable = [&]<typename T>() { return requires(const T& t) { chain.end_position(t); }; };
+    const auto speed_evaluable = [&]<typename T>() { return requires(const T& t) { chain.end_linear_speed(t, t); }; };
     const auto frame_evaluable = [&]<typename T>() { return requires(const T& t) { chain.forward_kinematics(std::size_t{0}, t, t, t); }; };
     const auto end_frame_evaluable = [&]<typename T>() { return requires(const T& t) { chain.forward_kinematics(t, t, t); }; };
 
@@ -668,6 +669,9 @@ BOOST_AUTO_TEST_CASE(evaluation_refuses_a_rank_that_is_not_one) {
 
     BOOST_CHECK(position_evaluable.template operator()<xvector<>>());
     BOOST_CHECK(!position_evaluable.template operator()<xmatrix<>>());
+
+    BOOST_CHECK(speed_evaluable.template operator()<xvector<>>());
+    BOOST_CHECK(!speed_evaluable.template operator()<xmatrix<>>());
 
     BOOST_CHECK(frame_evaluable.template operator()<xvector<>>());
     BOOST_CHECK(frame_evaluable.template operator()<xt::xarray<double>>());
@@ -687,6 +691,7 @@ BOOST_AUTO_TEST_CASE(evaluation_refuses_a_rank_that_is_not_one) {
     BOOST_CHECK_THROW(static_cast<void>(chain.jacobian(two_d)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.linear_jacobian(two_d)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.end_position(two_d)), std::invalid_argument);
+    BOOST_CHECK_THROW(static_cast<void>(chain.end_linear_speed(good, two_d)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.forward_kinematics(0, two_d, good, good)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.forward_kinematics(0, good, two_d, good)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.forward_kinematics(0, good, good, two_d)), std::invalid_argument);
@@ -700,6 +705,7 @@ BOOST_AUTO_TEST_CASE(rejects_wrong_q_size) {
     BOOST_CHECK_THROW(static_cast<void>(chain.jacobian(q_bad)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.linear_jacobian(q_bad)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.end_position(q_bad)), std::invalid_argument);
+    BOOST_CHECK_THROW(static_cast<void>(chain.end_linear_speed(q, q_bad)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.forward_kinematics(q_bad, q, q)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.forward_kinematics(q, q_bad, q)), std::invalid_argument);
     BOOST_CHECK_THROW(static_cast<void>(chain.forward_kinematics(q, q, q_bad)), std::invalid_argument);
@@ -726,6 +732,30 @@ BOOST_AUTO_TEST_CASE(end_position_is_the_resting_end_frame_position) {
     const xvector<> q = {0.3, -0.6, 0.2, 1.1};
     const xvector<> zeros = xt::zeros<double>({std::size_t{4}});
     BOOST_CHECK(chain.end_position(q) == chain.forward_kinematics(q, zeros, zeros).position);
+}
+
+// end_linear_speed is the norm of the end frame's linear velocity, which is J_v(q) * q_dot.
+BOOST_AUTO_TEST_CASE(end_linear_speed_is_the_end_frame_speed) {
+    const auto chain = build_chain(mixed_chain());
+    const xvector<> q = {0.3, -0.6, 0.2, 1.1};
+    const xvector<> q_dot = {0.5, -1.2, 0.3, 0.8};
+    const xvector<> zeros = xt::zeros<double>({std::size_t{4}});
+
+    const auto velocity = chain.forward_kinematics(q, q_dot, zeros).linear_velocity;
+    BOOST_CHECK(chain.end_linear_speed(q, q_dot) == std::hypot(velocity[0], velocity[1], velocity[2]));
+
+    const auto jacobian = chain.linear_jacobian(q);
+    double squared_speed = 0.0;
+    for (std::size_t row = 0; row < 3; ++row) {
+        double component = 0.0;
+        for (std::size_t column = 0; column < q_dot.size(); ++column) {
+            component += jacobian(row, column) * q_dot(column);
+        }
+        squared_speed += component * component;
+    }
+    BOOST_CHECK_SMALL(chain.end_linear_speed(q, q_dot) - std::sqrt(squared_speed), 1e-12);
+
+    BOOST_CHECK(chain.end_linear_speed(q, zeros) == 0.0);
 }
 
 BOOST_AUTO_TEST_CASE(fixed_joints_consume_no_q) {

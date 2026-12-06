@@ -305,74 +305,14 @@ kinematics::chain gp12_chain() {
         .build();
 }
 
-xmatrix<> planar_2link_jacobian(double l1, double l2, const xvector<>& q) {
-    const double q1 = q(0);
-    const double q2 = q(1);
-    const double s1 = std::sin(q1);
-    const double c1 = std::cos(q1);
-    const double s12 = std::sin(q1 + q2);
-    const double c12 = std::cos(q1 + q2);
-    xmatrix<> J = xt::zeros<double>({std::size_t{3}, std::size_t{2}});
-    J(0, 0) = (-l1 * s1) - (l2 * s12);
-    J(0, 1) = -l2 * s12;
-    J(1, 0) = (l1 * c1) + (l2 * c12);
-    J(1, 1) = l2 * c12;
-    return J;
-}
-
-std::optional<trajectory::tcp_limits::linear_speed_per_arc_velocity> planar_2link_linear_speed_per_arc_velocity(
-    double l1, double l2, const xvector<>& q, const xvector<>& q_prime, const xvector<>& q_double_prime) {
-    const auto speed_ratio_at = [&](const xvector<>& qq, const xvector<>& qp) {
-        const auto J = planar_2link_jacobian(l1, l2, qq);
-        double vx = 0.0;
-        double vy = 0.0;
-        double vz = 0.0;
-        for (std::size_t j = 0; j < qp.size(); ++j) {
-            vx += J(0, j) * qp(j);
-            vy += J(1, j) * qp(j);
-            vz += J(2, j) * qp(j);
-        }
-        return std::sqrt((vx * vx) + (vy * vy) + (vz * vz));
-    };
-    const double value = speed_ratio_at(q, q_prime);
-    if (value == 0.0) {
-        return std::nullopt;
-    }
-    const double h = 1e-6;
-    const double derivative =
-        (speed_ratio_at(q + h * q_prime, q_prime + h * q_double_prime) - speed_ratio_at(q - h * q_prime, q_prime - h * q_double_prime)) /
-        (2.0 * h);
-    return trajectory::tcp_limits::linear_speed_per_arc_velocity{.value = value, .arc_length_derivative = derivative};
-}
-
-trajectory::tcp_limits planar_2link_tcp_limits(double max_linear_speed) {
-    return trajectory::tcp_limits{
-        .max_linear_speed = max_linear_speed,
-        .evaluator =
-            [](const xvector<>& q, const xvector<>& q_prime, const xvector<>& q_double_prime) {
-                return planar_2link_linear_speed_per_arc_velocity(1.0, 1.0, q, q_prime, q_double_prime);
-            },
-    };
-}
-
-double max_realized_tcp_speed(const trajectory& traj, double l1, double l2, int samples) {
-    double peak = 0.0;
-    // End-of-path stamping artifacts surface at the terminal instant, so the exact end of the
-    // trajectory must be checked against the cap too. The sampler spaces its samples evenly over
-    // [0, duration] and lands the last one exactly on the duration, never past it.
-    uniform_sampler sampler{static_cast<std::size_t>(samples) + 1};
-    auto cursor = traj.create_cursor();
-    while (const auto smp = sampler.next(cursor)) {
-        const auto J = planar_2link_jacobian(l1, l2, smp->configuration);
-        double v[3] = {0.0, 0.0, 0.0};
-        for (std::size_t r = 0; r < 3; ++r) {
-            for (std::size_t c = 0; c < smp->velocity.size(); ++c) {
-                v[r] += J(r, c) * smp->velocity(c);
-            }
-        }
-        peak = std::max(peak, std::sqrt((v[0] * v[0]) + (v[1] * v[1]) + (v[2] * v[2])));
-    }
-    return peak;
+kinematics::chain planar_two_link_chain() {
+    using joint_origin = kinematics::chain::joint_origin;
+    using rotation_axis = kinematics::chain::rotation_axis;
+    return kinematics::chain::builder{}
+        .extend(joint_origin{}, rotation_axis{{0, 0, 1}})
+        .extend(joint_origin{.translation = {1, 0, 0}}, rotation_axis{{0, 0, 1}})
+        .extend(joint_origin{.translation = {1, 0, 0}})
+        .build();
 }
 
 expectation_observer::expectation_observer(double default_tolerance_percent) : default_tolerance_percent_(default_tolerance_percent) {}
@@ -549,8 +489,8 @@ validation_tolerances validation_tolerances::uniform(const tolerances& tolerance
     // A structured binding must bind every member, so a category added to the struct but not here fails to
     // compile instead of silently keeping its default.
     validation_tolerances result;
-    auto& [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10] = result;
-    for (auto* category : {&c0, &c1, &c2, &c3, &c4, &c5, &c6, &c7, &c8, &c9, &c10}) {
+    auto& [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12] = result;
+    for (auto* category : {&c0, &c1, &c2, &c3, &c4, &c5, &c6, &c7, &c8, &c9, &c10, &c11, &c12}) {
         *category = tolerances;
     }
     return result;
@@ -702,8 +642,15 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
 void validate_joint_kinematics(const trajectory& traj,
                                const xvector<>& max_velocity,
                                const xvector<>& max_acceleration,
-                               const validation_tolerances& tolerances) {
+                               const validation_tolerances& tolerances,
+                               const kinematics::chain* chain) {
     const size_t dof = max_velocity.size();
+
+    // The TCP speed is computed from the chain rather than through the trajectory's own TCP evaluator, so
+    // that a defect in the evaluator cannot hide here. Without the chain it cannot be computed at all.
+    const auto& tcp = traj.get_options().tcp;
+    BOOST_REQUIRE_MESSAGE(!tcp || chain != nullptr,
+                          "a trajectory with a TCP limit must be validated with the chain the limit was built from");
 
     BOOST_TEST_CONTEXT("Joint-space kinematic validation") {
         // Boundary conditions: s_dot=0 at both endpoints forces all joint velocities to zero;
@@ -732,9 +679,14 @@ void validate_joint_kinematics(const trajectory& traj,
             "finite-difference joint acceleration", tolerances.joint_sample_finite_difference_acceleration};
         criterion<across_samples_joint, ordered_comparison<std::less_equal<>>> position_velocity_consistency{
             "joint position/velocity consistency (absolute, 10 * max_acceleration * dt)"};
+        criterion<at_sample, limit_comparison> tcp_sample_speed{"TCP speed", tolerances.tcp_sample_speed};
 
         std::optional<struct trajectory::sample> prev;
         for (const auto& s : traj.samples(sampler)) {
+            if (tcp) {
+                tcp_sample_speed.add(at_sample{.t = s.time},
+                                     {.value = chain->end_linear_speed(s.configuration, s.velocity), .limit = tcp->max_linear_speed});
+            }
             for (size_t i = 0; i < dof; ++i) {
                 const auto at = at_sample_joint{.t = s.time, .joint = i};
                 joint_sample_velocity.add(at, {.value = std::abs(s.velocity(i)), .limit = max_velocity(i)});
@@ -756,8 +708,11 @@ void validate_joint_kinematics(const trajectory& traj,
             }
             prev = s;
         }
-        verify(
-            joint_sample_velocity, joint_sample_acceleration, joint_sample_finite_difference_acceleration, position_velocity_consistency);
+        verify(joint_sample_velocity,
+               joint_sample_acceleration,
+               joint_sample_finite_difference_acceleration,
+               position_velocity_consistency,
+               tcp_sample_speed);
 
         // At integration points the joint kinematics are exact. Velocity is f'(s) * s_dot, and acceleration is
         // f'(s) * s_ddot + f''(s) * s_dot^2. Steps are quantized onto segment boundaries, so many points sit
@@ -765,7 +720,8 @@ void validate_joint_kinematics(const trajectory& traj,
         // arrives on the incoming segment with the previous point's s_ddot. We check acceleration on both sides
         // of every point, because the acceleration chosen at one point must still hold where its step lands.
         // Velocity only differs between the sides at a boundary, so we check its arrival side only there and at
-        // the last point, which has no departure side.
+        // the last point, which has no departure side. TCP speed depends only on the configuration and the joint
+        // velocity, so it is checked on the same sides as velocity.
         const auto& points = traj.get_integration_points();
         const auto& p = traj.path();
 
@@ -775,6 +731,7 @@ void validate_joint_kinematics(const trajectory& traj,
             point_joint_criterion{"joint acceleration departing integration points", tolerances.joint_point_acceleration_departure};
         auto joint_point_acceleration_arrival =
             point_joint_criterion{"joint acceleration arriving at integration points", tolerances.joint_point_acceleration_arrival};
+        criterion<at_point, limit_comparison> tcp_point_speed{"TCP speed at integration points", tolerances.tcp_point_speed};
 
         auto tangent = std::vector<double>(dof);
         auto curvature = std::vector<double>(dof);
@@ -799,6 +756,14 @@ void validate_joint_kinematics(const trajectory& traj,
                     acceleration.add(
                         where, {.value = std::abs((tangent[j] * s_ddot) + (curvature[j] * s_dot * s_dot)), .limit = max_acceleration(j)});
                 }
+                if (check_velocity && tcp) {
+                    const xvector<> joint_velocity = view.tangent(pt.s) * s_dot;
+                    const auto where = at_point{
+                        .index = i, .s = pt.s, .side = (side == at_point_joint::k_departure) ? at_point::k_departure : at_point::k_arrival};
+                    tcp_point_speed.add(
+                        where,
+                        {.value = chain->end_linear_speed(view.configuration(pt.s), joint_velocity), .limit = tcp->max_linear_speed});
+                }
             };
 
             const auto sides = sides_of_point(p, cursor, i, points.size());
@@ -817,7 +782,7 @@ void validate_joint_kinematics(const trajectory& traj,
                          sides.on_boundary || !sides.departure);
             }
         }
-        verify(joint_point_velocity, joint_point_acceleration_departure, joint_point_acceleration_arrival);
+        verify(joint_point_velocity, joint_point_acceleration_departure, joint_point_acceleration_arrival, tcp_point_speed);
     }
 }
 

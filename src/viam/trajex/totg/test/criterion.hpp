@@ -144,6 +144,13 @@ struct at_point_joint {
     friend std::ostream& operator<<(std::ostream& os, const at_point_joint& where);
 };
 
+/// One sample.
+struct at_sample {
+    trajectory::seconds t;
+
+    friend std::ostream& operator<<(std::ostream& os, const at_sample& where);
+};
+
 /// One joint at one sample.
 struct at_sample_joint {
     trajectory::seconds t;
