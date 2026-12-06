@@ -415,6 +415,93 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     acceleration_bounds get_acceleration_bounds(const path::cursor& cursor, arc_velocity s_dot) const;
 
     ///
+    /// Computes phase plane acceleration bounds at cursor's current position and velocity, without
+    /// checking that they are feasible.
+    ///
+    /// Above the acceleration limit curve no path acceleration is feasible, and the bounds come back
+    /// with `s_ddot_min` greater than `s_ddot_max` instead of throwing. They are still well defined
+    /// there, so a caller judging a trajectory can measure how far outside them it lies. Unlike
+    /// get_acceleration_bounds(), nearly equal bounds are not collapsed to one value.
+    ///
+    /// @param cursor Path cursor positioned at query location
+    /// @param s_dot Current path velocity
+    /// @return Acceleration bounds from joint acceleration constraints, possibly with `s_ddot_min > s_ddot_max`
+    ///
+    acceleration_bounds get_acceleration_bounds_unchecked(const path::cursor& cursor, arc_velocity s_dot) const;
+
+    ///
+    /// Computes phase plane velocity limits on a given segment at an arc length.
+    ///
+    /// The same as the cursor overload, but evaluated on `segment` rather than on the segment a
+    /// cursor resolves to. A cursor on a segment boundary resolves to the outgoing segment, so
+    /// passing the incoming segment evaluates the limits on the side a trajectory arrives through.
+    ///
+    /// @param segment Segment to evaluate on
+    /// @param s Arc length within `[segment.start(), segment.end()]`
+    /// @return Velocity limits from acceleration and velocity constraints
+    /// @throws std::out_of_range if `s` lies outside the segment
+    ///
+    velocity_limits get_velocity_limits(const path::segment::view& segment, arc_length s) const;
+
+    ///
+    /// Computes the joint and TCP velocity limit curves separately on a given segment at an arc length.
+    ///
+    /// The same as the cursor overload, evaluated on `segment`. See
+    /// get_velocity_limits(const path::segment::view&, arc_length) for why a segment is given.
+    ///
+    /// @param segment Segment to evaluate on
+    /// @param s Arc length within `[segment.start(), segment.end()]`
+    /// @return Joint and TCP velocity limit components (tcp is +inf when no TCP limit is set)
+    /// @throws std::out_of_range if `s` lies outside the segment
+    ///
+    velocity_limit_components get_velocity_limit_components(const path::segment::view& segment, arc_length s) const;
+
+    ///
+    /// Computes the combined velocity limits and their joint and TCP components in one evaluation,
+    /// on a given segment at an arc length.
+    ///
+    /// The same as the cursor overload, evaluated on `segment`. See
+    /// get_velocity_limits(const path::segment::view&, arc_length) for why a segment is given.
+    ///
+    /// @param segment Segment to evaluate on
+    /// @param s Arc length within `[segment.start(), segment.end()]`
+    /// @return Acceleration limit, combined velocity limit, and the joint and TCP components
+    /// @throws std::out_of_range if `s` lies outside the segment
+    ///
+    velocity_limits_detail get_velocity_limits_detail(const path::segment::view& segment, arc_length s) const;
+
+    ///
+    /// Computes phase plane acceleration bounds on a given segment at an arc length and velocity.
+    ///
+    /// The same as the cursor overload, evaluated on `segment`. See
+    /// get_velocity_limits(const path::segment::view&, arc_length) for why a segment is given.
+    ///
+    /// @param segment Segment to evaluate on
+    /// @param s Arc length within `[segment.start(), segment.end()]`
+    /// @param s_dot Path velocity
+    /// @return Acceleration bounds from joint acceleration constraints
+    /// @throws std::out_of_range if `s` lies outside the segment
+    /// @throws std::runtime_error if bounds are infeasible
+    ///
+    acceleration_bounds get_acceleration_bounds(const path::segment::view& segment, arc_length s, arc_velocity s_dot) const;
+
+    ///
+    /// Computes phase plane acceleration bounds on a given segment at an arc length and velocity,
+    /// without checking that they are feasible.
+    ///
+    /// The same as get_acceleration_bounds_unchecked(const path::cursor&, arc_velocity), evaluated on
+    /// `segment`. See get_velocity_limits(const path::segment::view&, arc_length) for why a segment is
+    /// given.
+    ///
+    /// @param segment Segment to evaluate on
+    /// @param s Arc length within `[segment.start(), segment.end()]`
+    /// @param s_dot Path velocity
+    /// @return Acceleration bounds from joint acceleration constraints, possibly with `s_ddot_min > s_ddot_max`
+    /// @throws std::out_of_range if `s` lies outside the segment
+    ///
+    acceleration_bounds get_acceleration_bounds_unchecked(const path::segment::view& segment, arc_length s, arc_velocity s_dot) const;
+
+    ///
     /// Samples trajectory at given time.
     ///
     /// @param t Time
