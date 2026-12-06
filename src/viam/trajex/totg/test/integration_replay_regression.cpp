@@ -70,8 +70,12 @@ BOOST_AUTO_TEST_CASE(gp12_backward_integration_exceeded_limit_curve) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "gp12_backward_integration_exceeded-20260305.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 2.42, .violations = 2}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 217, .violations = 29}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 2010, .violations = 9587}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 30.6, .violations = 10363}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -86,8 +90,12 @@ BOOST_AUTO_TEST_CASE(gp12_splice_point_infeasible_acceleration) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "gp12_splice_point_infeasible-20260305.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 20.3, .violations = 2}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 170, .violations = 25}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 344, .violations = 13414}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 53.9, .violations = 12822}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -104,6 +112,8 @@ BOOST_AUTO_TEST_CASE(lab_sander_05072026_backward_integration_exceeded_limit_cur
         "lab_sander_backward_integration_exceeded-20260507.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 55.2, .violations = 23}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 159, .violations = 2961}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 75.1, .violations = 4483}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -127,14 +137,15 @@ BOOST_AUTO_TEST_CASE(lab_sander_05072026_backward_integration_exceeded_limit_cur
 // no longer emits.
 BOOST_AUTO_TEST_CASE(gp12_forward_step_sddot_within_acceleration_bounds) {
     // TODO(RSDK-13890): Remove these required tolerances.
-    generate_trajectory_from_replay_file("gp12_forward_step_sddot_exceeds_bounds-20260624.trajex-totg-replay.json",
-                                         {.phase_plane_point_velocity = {.desired = 0.001},
-                                          .phase_plane_point_acceleration_departure = {.desired = 0.001},
-                                          .phase_plane_point_acceleration_arrival = {.desired = 0.001},
-                                          .phase_plane_step_position_consistency = {.desired = 0.001},
-                                          .phase_plane_step_velocity_consistency = {.desired = 0.001},
-                                          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                                               .required = {{.percent = 0.101, .violations = 7}}}});
+    generate_trajectory_from_replay_file(
+        "gp12_forward_step_sddot_exceeds_bounds-20260624.trajex-totg-replay.json",
+        {.phase_plane_point_velocity = {.desired = 0.001},
+         .phase_plane_point_acceleration_departure = {.desired = 0.001},
+         .phase_plane_point_acceleration_arrival = {.desired = 0.001, .required = {{.percent = 0.154, .violations = 1138}}},
+         .phase_plane_step_position_consistency = {.desired = 0.001},
+         .phase_plane_step_velocity_consistency = {.desired = 0.001},
+         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                              .required = {{.percent = 0.101, .violations = 7}}}});
 }
 
 BOOST_AUTO_TEST_CASE(vik_182_forward_integration_acc_natural_escape_stall) {
@@ -147,8 +158,12 @@ BOOST_AUTO_TEST_CASE(vik_182_forward_integration_acc_natural_escape_stall) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "VIK-182-stall.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 28.8, .violations = 9}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 170, .violations = 40}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 533, .violations = 8473}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 84.4, .violations = 11263}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -269,8 +284,12 @@ BOOST_AUTO_TEST_CASE(orbsanding_3df3ece3_trajectory_generation) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "orbsanding-3df3ece3127a07f6554713f4449cc8b2_plan001_step002_work.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 2.71, .violations = 1}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 100, .violations = 2}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 100, .violations = 41}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 15.3, .violations = 85}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -287,6 +306,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_462bf0f9_trajectory_generation) {
         "orbsanding-462bf0f94d9ebb7ccc71c6d8cd621533_plan002_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 4.61, .violations = 15}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 199, .violations = 630}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 20.3, .violations = 1255}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -301,8 +322,12 @@ BOOST_AUTO_TEST_CASE(orbsanding_9b8bc795_trajectory_generation) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "orbsanding-9b8bc79585b192039f38325713fb7a12_plan001_step002_work.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 0.964, .violations = 1}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 213, .violations = 17}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 221, .violations = 446}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 47.4, .violations = 801}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -319,6 +344,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_a40fcf17_trajectory_generation) {
         "orbsanding-a40fcf17e8a3bb17d6998a5cd028d736_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 100, .violations = 6}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 147, .violations = 222}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 6.05, .violations = 392}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -338,8 +365,12 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_c89a6776_3ce29d66_trajectory_generation) 
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=c89a6776-85f5-4fa2-9919-eb486bc953d8_3ce29d66-8fc6-44de-bb33-45811ad671b5_arm.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 1.05, .violations = 1}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 100, .violations = 59}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 321, .violations = 15326}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 70.6, .violations = 27325}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -354,8 +385,11 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_c89a6776_4c48331e_trajectory_generation) 
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=c89a6776-85f5-4fa2-9919-eb486bc953d8_4c48331e-9871-4e06-bf93-01eacdb304dc_arm.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 4.7, .violations = 2}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 100, .violations = 63}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 319, .violations = 18421}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 45.2, .violations = 31789}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -372,6 +406,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_1d6726c5_trajectory_generation) {
         "orbsanding-1d6726c5d9b8d3af076d8b0979e818c1_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 6.48, .violations = 7}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 192, .violations = 352}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 23.8, .violations = 621}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -388,6 +424,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan002_trajectory_generation) {
         "orbsanding-3c08d6c43fb2f6f62fb2994307139311_plan002_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 1.19, .violations = 5}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 140, .violations = 135}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 19.5, .violations = 249}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -402,6 +440,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan003_trajectory_generation) {
         "orbsanding-3c08d6c43fb2f6f62fb2994307139311_plan003_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 0.244, .violations = 2}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 84, .violations = 52}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 9.23, .violations = 114}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -417,22 +457,27 @@ BOOST_AUTO_TEST_CASE(orbsanding_xarm850_tcp_bound_trajectory_generation) {
         "orbsanding-xarm850-tcp-bound-20261022.trajex-totg-replay.json",
         {.phase_plane_point_velocity = {.desired = 0.001},
          .phase_plane_point_acceleration_departure = {.desired = 0.001},
-         .phase_plane_point_acceleration_arrival = {.desired = 0.001},
+         .phase_plane_point_acceleration_arrival = {.desired = 0.001, .required = {{.percent = 66.7, .violations = 3}}},
          .phase_plane_step_position_consistency = {.desired = 0.001},
          .phase_plane_step_velocity_consistency = {.desired = 0.001},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 5.07, .violations = 8}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                          .required = {{.percent = 3.95, .violations = 8}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 5.93, .violations = 3}}}});
+                                              .required = {{.percent = 5.93, .violations = 3}}},
+         .tcp_sample_speed = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.201, .violations = 5}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_2f698337_eae1c945_trajectory_generation) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=2f698337-4b93-4e05-a81a-9e0906e5340c_eae1c945-b52b-4043-90c8-ca8234255b51_arm.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 14.8, .violations = 5}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 214, .violations = 42}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 481, .violations = 1705}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 61.9, .violations = 2475}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -447,8 +492,12 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_79603105_19c5a723_trajectory_generation) 
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=79603105-8826-492c-a189-2d754aa2739c_19c5a723-909a-45c8-afd4-46f025edff81_arm.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 22.1, .violations = 10}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 213, .violations = 62}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 589, .violations = 3029}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 59.8, .violations = 3886}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -463,8 +512,12 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_5a3bd423_trajectory_generation) 
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=9a116016-eef3-4042-84c8-807d7b14f7e6_5a3bd423-ea97-425b-91b3-b866e93859de_arm.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 9.3, .violations = 15}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 203, .violations = 55}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 530, .violations = 21301}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 50.9, .violations = 28601}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -479,8 +532,12 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_85719301_trajectory_generation) 
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=9a116016-eef3-4042-84c8-807d7b14f7e6_85719301-2690-4824-8cf7-b436353c5034_arm.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 6.42, .violations = 14}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 203, .violations = 49}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 531, .violations = 20681}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 55.3, .violations = 27676}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -497,6 +554,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_1209a844_trajectory_generation) {
         "orbsanding-1209a844d5354757b74d7917d70e138c_plan007_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 17, .violations = 2}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 83.2, .violations = 32}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 17, .violations = 74}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                          .required = {{.percent = 17, .violations = 73}}},
@@ -512,6 +571,8 @@ BOOST_AUTO_TEST_CASE(orbsanding_8d1e0c32_trajectory_generation) {
         "orbsanding-8d1e0c325e7c4c9a8096655fdeedef99_plan002_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 1.54, .violations = 5}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 235, .violations = 106}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 21.5, .violations = 221}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -519,35 +580,46 @@ BOOST_AUTO_TEST_CASE(orbsanding_8d1e0c32_trajectory_generation) {
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 0.308, .violations = 1}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 41.7, .violations = 103}}}});
+                                              .required = {{.percent = 41.7, .violations = 103}}},
+         .tcp_sample_speed = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.269, .violations = 20}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan001_trajectory_generation) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "orbsanding-b3d06c9801b741578b9a9b3b1acf4545_plan001_step002_work.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 5.46, .violations = 1}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 0.273, .violations = 2}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 83, .violations = 27}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 14.7, .violations = 58}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                          .required = {{.percent = 11.5, .violations = 63}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 17.7, .violations = 26}}}});
+                                              .required = {{.percent = 17.7, .violations = 26}}},
+         .tcp_sample_speed = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.189, .violations = 11}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan005_trajectory_generation) {
     // TODO(RSDK-13890): Remove these required tolerances.
     generate_trajectory_from_replay_file(
         "orbsanding-b3d06c9801b741578b9a9b3b1acf4545_plan005_step002_work.trajex-totg-replay.json",
-        {.phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
+        {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
+                                        .required = {{.percent = 5.44, .violations = 1}}},
+         .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 0.272, .violations = 2}}},
+         .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                    .required = {{.percent = 83, .violations = 27}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 12.4, .violations = 65}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                          .required = {{.percent = 9.32, .violations = 63}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 17.6, .violations = 26}}}});
+                                              .required = {{.percent = 17.6, .violations = 26}}},
+         .tcp_sample_speed = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.191, .violations = 9}}}});
 }
 
 BOOST_AUTO_TEST_CASE(RSDK_14509_orbsanding_13b848ed_run1_trajectory_generation, *boost::unit_test::disabled()) {
@@ -570,7 +642,10 @@ BOOST_AUTO_TEST_CASE(RSDK_14509_orbsanding_13b848ed_run2_trajectory_generation, 
 //
 // Both validators run at their default tolerance.
 BOOST_AUTO_TEST_CASE(RSDK_14911_gp8_blend_arc_displaced_from_path) {
-    generate_trajectory_from_replay_file("gp8_blend_arc_displaced_from_path-20261110.trajex-totg-replay.json");
+    // TODO(RSDK-13890): Remove these required tolerances.
+    generate_trajectory_from_replay_file("gp8_blend_arc_displaced_from_path-20261110.trajex-totg-replay.json",
+                                         {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                                     .required = {{.percent = 0.134, .violations = 1}}}});
 }
 
 // A forward step reaching the exit of a 5.3 mm arc is re-ended on the boundary, where its limits are

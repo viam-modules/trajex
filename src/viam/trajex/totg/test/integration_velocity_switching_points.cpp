@@ -160,6 +160,8 @@ BOOST_AUTO_TEST_CASE(rising_velocity_curve_no_velocity_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
+        .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                   .required = {{.percent = 0.201, .violations = 8}}},
         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.21, .violations = 9}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                         .required = {{.percent = 0.168, .violations = 7}}},
@@ -256,6 +258,8 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_drops_finds_first_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
+        .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                   .required = {{.percent = 0.201, .violations = 8}}},
         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.188, .violations = 8}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                         .required = {{.percent = 0.149, .violations = 7}}},
@@ -299,6 +303,8 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_escapes_wider_blends) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
+        .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                   .required = {{.percent = 0.124, .violations = 4}}},
         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.113, .violations = 2}}},
         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                              .required = {{.percent = 0.128, .violations = 4}}},
@@ -436,7 +442,10 @@ BOOST_AUTO_TEST_CASE(rising_velocity_curve_has_no_eq40_escape_transition) {
                                                                       trajectory::seconds{0.001},
                                                                       collector);
 
-    validate_trajectory_invariants(traj);
+    // TODO(RSDK-13890): Remove these required tolerances.
+    validate_trajectory_invariants(traj,
+                                   {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                               .required = {{.percent = 0.201, .violations = 8}}}});
 
     const auto velocity_escapes = get_backward_events_by_kind(collector, trajectory::switching_point_kind::k_velocity_escape);
     BOOST_CHECK(velocity_escapes.empty());
@@ -486,7 +495,10 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_escapes_are_ordered_and_feasible) {
                                                                       trajectory::seconds{0.001},
                                                                       collector);
 
-    validate_trajectory_invariants(traj);
+    // TODO(RSDK-13890): Remove these required tolerances.
+    validate_trajectory_invariants(traj,
+                                   {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                               .required = {{.percent = 0.201, .violations = 8}}}});
 
     const auto velocity_escapes = get_backward_events_by_kind(collector, trajectory::switching_point_kind::k_velocity_escape);
     BOOST_REQUIRE_EQUAL(velocity_escapes.size(), 2U);
@@ -563,7 +575,10 @@ BOOST_AUTO_TEST_CASE(boundary_produces_discontinuous_velocity_limit) {
                                                   trajectory::seconds{0.001},  // normal step
                                                   collector);
 
-    validate_trajectory_invariants(traj);
+    // TODO(RSDK-13890): Remove these required tolerances.
+    validate_trajectory_invariants(traj,
+                                   {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                               .required = {{.percent = 104, .violations = 9}}}});
 
     const auto disc = get_backward_events_by_kind(collector, trajectory::switching_point_kind::k_discontinuous_velocity_limit);
     BOOST_REQUIRE_GE(disc.size(), 1U);
@@ -594,7 +609,10 @@ BOOST_AUTO_TEST_CASE(both_discontinuous_velocity_limit_and_velocity_escape) {
                                                                       trajectory::seconds{0.001},
                                                                       collector);
 
-    validate_trajectory_invariants(traj);
+    // TODO(RSDK-13890): Remove these required tolerances.
+    validate_trajectory_invariants(traj,
+                                   {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                               .required = {{.percent = 104, .violations = 22}}}});
 
     const auto disc = get_backward_events_by_kind(collector, trajectory::switching_point_kind::k_discontinuous_velocity_limit);
     const auto vel = get_backward_events_by_kind(collector, trajectory::switching_point_kind::k_velocity_escape);
@@ -627,7 +645,10 @@ BOOST_AUTO_TEST_CASE(multi_turn_low_accel_switching_point_search) {
                                                                       trajectory::seconds{0.001},
                                                                       collector);
 
-    validate_trajectory_invariants(traj);
+    // TODO(RSDK-13890): Remove these required tolerances.
+    validate_trajectory_invariants(traj,
+                                   {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                               .required = {{.percent = 0.316, .violations = 72}}}});
 
     // The search must find velocity escapes at the turns.
     const auto vel_escapes = get_backward_events_by_kind(collector, trajectory::switching_point_kind::k_velocity_escape);

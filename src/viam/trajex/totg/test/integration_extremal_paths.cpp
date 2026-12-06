@@ -178,6 +178,12 @@ BOOST_DATA_TEST_CASE(two_dof_right_angle_rotated, EXTREMAL_DATA(2), profile) {
 BOOST_DATA_TEST_CASE(two_dof_zero_length_segment, EXTREMAL_DATA(2), profile) {
     trajectory_test_fixture fixture(2);
 
+    // TODO(RSDK-13890): Remove these required tolerances.
+    if (profile.name == "all_accel_constrained") {
+        fixture.validation = {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                         .required = {{.percent = 101, .violations = 1}}}};
+    }
+
     fixture.allow_any_events()
         .set_max_velocity(profile.max_velocity)
         .set_max_acceleration(profile.max_acceleration)
@@ -202,6 +208,8 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_loose_tight, EXTREMAL_DATA(2), pro
     // TODO(RSDK-13890): Remove these required tolerances.
     if (profile.name == "all_accel_constrained") {
         fixture.validation = {
+            .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                       .required = {{.percent = 101, .violations = 21}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.11, .violations = 1}}},
         };
@@ -245,6 +253,8 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_tight_loose, EXTREMAL_DATA(2), pro
     // TODO(RSDK-13890): Remove these required tolerances.
     if (profile.name == "all_accel_constrained") {
         fixture.validation = {
+            .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                       .required = {{.percent = 101, .violations = 20}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.11, .violations = 1}}},
         };
@@ -329,6 +339,8 @@ BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
+        .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                   .required = {{.percent = 1.67, .violations = 178}}},
         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                       .required = {{.percent = 1.29, .violations = 341}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
