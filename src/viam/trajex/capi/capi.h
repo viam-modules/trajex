@@ -406,6 +406,32 @@ VIAM_TRAJEX_CAPI_API void viam_trajex_kinematics_chain_destroy(viam_trajex_kinem
 VIAM_TRAJEX_CAPI_API int viam_trajex_kinematics_chain_end_position(
     const viam_trajex_kinematics_chain_t* chain, const double* q, size_t n_q, double out[3], const char** error_out);
 
+///
+/// Compute the linear speed of the chain's last frame at joint positions q and joint velocities q_dot.
+///
+/// This is the speed a TCP limit caps. Trajex does not need this itself. It exists so that a caller can measure or
+/// plot that speed, for instance at the samples of a TCP-limited trajectory.
+///
+/// @param chain Chain handle. Must not be NULL.
+///
+/// @param q One element per rotating or translating joint, in chain order. May be NULL only if `n_q` is zero.
+///
+/// @param q_dot The velocity of each joint in `q`, in the same order. May be NULL only if `n_q` is zero.
+///
+/// @param n_q Number of elements in each of `q` and `q_dot`. Must equal the chain's number of rotating and translating
+///            joints.
+///
+/// @param out Receives the speed, in the length unit of the chain's translations per unit of time of `q_dot`. Must not
+///            be NULL.
+///
+/// @param error_out On `-1` return, receives a newly-allocated diagnostic string the caller releases via
+///                  `viam_trajex_string_destroy`. On success, `*error_out` is set to NULL. May be NULL.
+///
+/// @return 0 on success, -1 on a NULL argument, a wrong `n_q`, or a caught exception.
+///
+VIAM_TRAJEX_CAPI_API int viam_trajex_kinematics_chain_end_linear_speed(
+    const viam_trajex_kinematics_chain_t* chain, const double* q, const double* q_dot, size_t n_q, double* out, const char** error_out);
+
 /// @}
 
 ///

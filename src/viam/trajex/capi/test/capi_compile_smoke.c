@@ -46,6 +46,7 @@ int main(void) {
     (void)viam_trajex_kinematics_chain_builder_build;
     (void)viam_trajex_kinematics_chain_destroy;
     (void)viam_trajex_kinematics_chain_end_position;
+    (void)viam_trajex_kinematics_chain_end_linear_speed;
 
     // Streaming session entry points.
     (void)viam_trajex_totg_streaming_session_create;

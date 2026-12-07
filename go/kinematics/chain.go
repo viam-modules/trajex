@@ -197,3 +197,37 @@ func (c *Chain) EndPosition(q []float64) ([3]float64, error) {
 	}
 	return position, nil
 }
+
+// EndLinearSpeed returns the speed of the origin of the chain's last frame
+// when the joints are at q and moving at qDot, in the length unit of the
+// chain's translations per unit of time of qDot. q and qDot must each hold
+// one value for each rotational or translational joint, in the order those
+// joints appear in the chain.
+//
+// This is the speed a TCP speed cap limits. Trajex has no use for this
+// itself. It is here so that a caller can measure or plot that speed, for
+// instance at the samples of a TCP-limited trajectory.
+func (c *Chain) EndLinearSpeed(q, qDot []float64) (float64, error) {
+	if c == nil || c.handle == nil {
+		return 0, errors.New("trajex: EndLinearSpeed on a nil or released kinematic chain")
+	}
+	// The C ABI takes one count for both arrays, so a short qDot would be
+	// read past its end.
+	if len(qDot) != len(q) {
+		return 0, errors.Errorf("trajex: EndLinearSpeed given %d joint positions but %d joint velocities", len(q), len(qDot))
+	}
+	var qPtr, qDotPtr *C.double
+	if len(q) > 0 {
+		qPtr = (*C.double)(unsafe.Pointer(&q[0]))
+		qDotPtr = (*C.double)(unsafe.Pointer(&qDot[0]))
+	}
+	var speed C.double
+	var errOut *C.char
+	rc := C.viam_trajex_kinematics_chain_end_linear_speed(c.handle, qPtr, qDotPtr, C.size_t(len(q)), &speed, &errOut)
+	if rc != 0 {
+		msg := C.GoString(errOut)
+		C.viam_trajex_string_destroy(errOut)
+		return 0, errors.Errorf("trajex: EndLinearSpeed failed: %s", msg)
+	}
+	return float64(speed), nil
+}

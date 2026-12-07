@@ -762,6 +762,48 @@ int viam_trajex_kinematics_chain_end_position(
     }
 }
 
+int viam_trajex_kinematics_chain_end_linear_speed(const viam_trajex_kinematics_chain_t* chain,
+                                                  const double* q,
+                                                  const double* q_dot,
+                                                  std::size_t n_q,
+                                                  double* out,
+                                                  const char** error_out) {
+    if (error_out) {
+        *error_out = nullptr;
+    }
+    try {
+        if (!chain) {
+            throw std::invalid_argument("chain is null");
+        }
+        if (!q && n_q != 0) {
+            throw std::invalid_argument("q is null");
+        }
+        if (!q_dot && n_q != 0) {
+            throw std::invalid_argument("q_dot is null");
+        }
+        if (!out) {
+            throw std::invalid_argument("out is null");
+        }
+        using joint_vector = viam::trajex::xvector<double>;
+        joint_vector positions(joint_vector::shape_type{n_q});
+        joint_vector velocities(joint_vector::shape_type{n_q});
+        std::copy_n(q, n_q, positions.begin());
+        std::copy_n(q_dot, n_q, velocities.begin());
+        *out = chain->chain.end_linear_speed(positions, velocities);
+        return 0;
+    } catch (const std::exception& e) {
+        if (error_out) {
+            *error_out = duplicate_error_string(e.what());
+        }
+        return -1;
+    } catch (...) {
+        if (error_out) {
+            *error_out = duplicate_error_string("unknown exception");
+        }
+        return -1;
+    }
+}
+
 // The `restrict` qualifier on the declared parameters expands to nothing
 // in C++ (per VIAM_TRAJEX_RESTRICT's C++ branch), so the definition
 // signature is the same as the declaration's once preprocessed. The macro

@@ -192,20 +192,25 @@ std::array<double, 3> end_position(const viam_trajex_kinematics_chain_t* chain, 
     return position;
 }
 
-// The fastest the chain's end moved between consecutive samples of a 2-DOF output map. A chord
-// is never longer than the arc it spans, so this cannot overstate the speed the trajectory
-// reached.
+double end_linear_speed(const viam_trajex_kinematics_chain_t* chain, const double* q, const double* q_dot, std::size_t n_q) {
+    double speed = -1.0;
+    const char* raw = nullptr;
+    const int status = viam_trajex_kinematics_chain_end_linear_speed(chain, q, q_dot, n_q, &speed, &raw);
+    const error_string owned_error{raw};
+    BOOST_TEST_REQUIRE(status == 0);
+    return speed;
+}
+
+// Returns the fastest the chain's end moved at any sample of a 2-DOF output map, from each sample's
+// configuration and joint velocities.
 double peak_tcp_speed(const viam_trajex_kinematics_chain_t* chain, const viam_trajex_tensor_map_t* outputs) {
-    const auto times = view_required(outputs, viam_trajex_totg_key_sample_times_sec);
     const auto configurations = view_required(outputs, viam_trajex_totg_key_configurations_rads);
-    const auto* t = static_cast<const double*>(times.data);
-    const auto* c = static_cast<const double*>(configurations.data);
+    const auto velocities = view_required(outputs, viam_trajex_totg_key_velocities_rads_per_sec);
+    const auto* q = static_cast<const double*>(configurations.data);
+    const auto* q_dot = static_cast<const double*>(velocities.data);
     double peak = 0.0;
-    for (std::size_t i = 1; i < times.dims[0]; ++i) {
-        const auto a = end_position(chain, c + ((i - 1) * 2), 2);
-        const auto b = end_position(chain, c + (i * 2), 2);
-        const double distance = std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-        peak = std::max(peak, distance / (t[i] - t[i - 1]));
+    for (std::size_t i = 0; i < configurations.dims[0]; ++i) {
+        peak = std::max(peak, end_linear_speed(chain, q + (i * 2), q_dot + (i * 2), 2));
     }
     return peak;
 }
@@ -732,6 +737,48 @@ BOOST_AUTO_TEST_CASE(kinematics_chain_end_position_with_no_moving_joints) {
     BOOST_TEST(p[0] == 1.5, boost::test_tools::tolerance(1e-12));
     BOOST_TEST(p[1] == 2.0, boost::test_tools::tolerance(1e-12));
     BOOST_TEST(p[2] == 2.0, boost::test_tools::tolerance(1e-12));
+
+    BOOST_TEST(end_linear_speed(chain.get(), nullptr, nullptr, 0) == 0.0);
+}
+
+// With the arm straight out along x, the end is two metres from the first joint and one metre from
+// the second. Turning either joint alone moves the end at that radius times the joint's rate. Turning
+// them at equal and opposite rates holds the second link's direction fixed, and the end then moves
+// with the second joint.
+BOOST_AUTO_TEST_CASE(kinematics_chain_end_linear_speed_matches_planar_geometry) {
+    const auto chain = make_planar_2link_chain();
+    const double straight[2] = {0.0, 0.0};
+
+    const double first_joint[2] = {1.5, 0.0};
+    BOOST_TEST(end_linear_speed(chain.get(), straight, first_joint, 2) == 3.0, boost::test_tools::tolerance(1e-12));
+
+    const double second_joint[2] = {0.0, 1.5};
+    BOOST_TEST(end_linear_speed(chain.get(), straight, second_joint, 2) == 1.5, boost::test_tools::tolerance(1e-12));
+
+    const double opposed[2] = {1.5, -1.5};
+    BOOST_TEST(end_linear_speed(chain.get(), straight, opposed, 2) == 1.5, boost::test_tools::tolerance(1e-12));
+
+    const double at_rest[2] = {0.0, 0.0};
+    BOOST_TEST(end_linear_speed(chain.get(), straight, at_rest, 2) == 0.0);
+}
+
+BOOST_AUTO_TEST_CASE(kinematics_chain_end_linear_speed_rejects_bad_arguments) {
+    const auto chain = make_planar_2link_chain();
+    const double q[3] = {0.0, 0.0, 0.0};
+    const double q_dot[3] = {1.0, 0.0, 0.0};
+    double out = 0.0;
+
+    const auto rejects = [&](const viam_trajex_kinematics_chain_t* c, const double* qq, const double* qd, std::size_t n, double* o) {
+        const char* raw = nullptr;
+        const int status = viam_trajex_kinematics_chain_end_linear_speed(c, qq, qd, n, o, &raw);
+        const error_string owned_error{raw};
+        return status == -1 && owned_error;
+    };
+    BOOST_TEST(rejects(chain.get(), q, q_dot, 3, &out));
+    BOOST_TEST(rejects(nullptr, q, q_dot, 2, &out));
+    BOOST_TEST(rejects(chain.get(), nullptr, q_dot, 2, &out));
+    BOOST_TEST(rejects(chain.get(), q, nullptr, 2, &out));
+    BOOST_TEST(rejects(chain.get(), q, q_dot, 2, nullptr));
 }
 
 // ============================================================================
@@ -750,7 +797,7 @@ BOOST_AUTO_TEST_CASE(totg_generate_respects_a_tcp_cap) {
 
     const double peak = peak_tcp_speed(chain.get(), outputs.get());
     BOOST_TEST(peak <= k_tcp_cap * (1.0 + 1e-3));
-    BOOST_TEST(peak > k_tcp_cap * 0.5);  // and the cap is what bound it
+    BOOST_TEST(peak > k_tcp_cap * 0.99);  // and the cap was reached
 }
 
 BOOST_AUTO_TEST_CASE(totg_generate_rejects_a_tcp_cap_without_a_chain) {
@@ -837,7 +884,7 @@ BOOST_AUTO_TEST_CASE(streaming_session_with_kinematics_respects_a_tcp_cap) {
     const auto chain = make_planar_2link_chain();
     const double peak = peak_tcp_speed(chain.get(), outputs.get());
     BOOST_TEST(peak <= k_tcp_cap * (1.0 + 1e-3));
-    BOOST_TEST(peak > k_tcp_cap * 0.5);
+    BOOST_TEST(peak > k_tcp_cap * 0.99);
 }
 
 BOOST_AUTO_TEST_CASE(streaming_session_rejects_a_tcp_cap_without_kinematics) {

@@ -110,6 +110,43 @@ func TestChainEndPositionRejectsAWrongJointCount(t *testing.T) {
 	test.That(t, err, test.ShouldNotBeNil)
 }
 
+// With the arm straight out along x, the end is two metres from the first
+// joint and one metre from the second. Turning either joint alone moves the
+// end at that radius times the joint's rate. Turning them at equal and
+// opposite rates holds the second link's direction fixed, and the end then
+// moves with the second joint.
+func TestChainEndLinearSpeedMatchesPlanarGeometry(t *testing.T) {
+	chain := planar2Link(t)
+	defer chain.Close()
+
+	straight := []float64{0, 0}
+	for _, tc := range []struct {
+		qDot []float64
+		want float64
+	}{
+		{[]float64{1.5, 0}, 3.0},
+		{[]float64{0, 1.5}, 1.5},
+		{[]float64{1.5, -1.5}, 1.5},
+		{[]float64{0, 0}, 0.0},
+	} {
+		speed, err := chain.EndLinearSpeed(straight, tc.qDot)
+		test.That(t, err, test.ShouldBeNil)
+		test.That(t, speed, test.ShouldAlmostEqual, tc.want, 1e-12)
+	}
+}
+
+func TestChainEndLinearSpeedRejectsWrongJointCounts(t *testing.T) {
+	chain := planar2Link(t)
+	defer chain.Close()
+
+	_, err := chain.EndLinearSpeed([]float64{0, 0, 0}, []float64{1, 0, 0})
+	test.That(t, err, test.ShouldNotBeNil)
+	_, err = chain.EndLinearSpeed([]float64{0, 0}, []float64{1})
+	test.That(t, err, test.ShouldNotBeNil)
+	_, err = chain.EndLinearSpeed(nil, nil)
+	test.That(t, err, test.ShouldNotBeNil)
+}
+
 func TestChainCloseIsNilSafeAndIdempotent(t *testing.T) {
 	var nilChain *kinematics.Chain
 	nilChain.Close()
@@ -122,6 +159,10 @@ func TestChainCloseIsNilSafeAndIdempotent(t *testing.T) {
 	chain.Close()
 	test.That(t, chain.UnsafeHandle() == nil, test.ShouldBeTrue)
 	_, err := chain.EndPosition([]float64{0, 0})
+	test.That(t, err, test.ShouldNotBeNil)
+	_, err = chain.EndLinearSpeed([]float64{0, 0}, []float64{0, 0})
+	test.That(t, err, test.ShouldNotBeNil)
+	_, err = nilChain.EndLinearSpeed([]float64{0, 0}, []float64{0, 0})
 	test.That(t, err, test.ShouldNotBeNil)
 }
 
