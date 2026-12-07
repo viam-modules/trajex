@@ -103,16 +103,11 @@ func jointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([
 	}
 
 	// trajex attaches the fixed transform ahead of a joint to that joint as its
-	// origin, whereas RDK models fixed transforms as frames of their own, so the
-	// static frames between two joints are composed and handed to the second
+	// origin, whereas RDK models fixed transforms as frames of their own, so we
+	// compose the static frames between two joints and hand the result to the second
 	var joints []kinematics.Joint
 	var inputs []int
 	origin := spatialmath.NewZeroPose()
-	moving := func(make func(xyz [3]float64, wxyz [4]float64, axis [3]float64) kinematics.Joint, axis r3.Vector) {
-		xyz, wxyz := components(origin)
-		joints = append(joints, make(xyz, wxyz, [3]float64{axis.X, axis.Y, axis.Z}))
-		origin = spatialmath.NewZeroPose()
-	}
 	for _, cf := range chain {
 		name := cf.Frame.Name()
 		dof := len(cf.Frame.DoF())
@@ -127,21 +122,29 @@ func jointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([
 		if cf.Mimic != nil {
 			return nil, nil, errors.Errorf("joint %q follows another joint, which trajex cannot express", name)
 		}
+		var joint func(xyz [3]float64, wxyz [4]float64, axis [3]float64) kinematics.Joint
+		var axis r3.Vector
 		switch f := cf.Frame.(type) {
 		case revolute:
-			moving(kinematics.RotationalJoint, f.RotationAxis())
+			joint, axis = kinematics.RotationalJoint, f.RotationAxis()
 		case prismatic:
-			moving(kinematics.TranslationalJoint, f.TranslationAxis())
+			joint, axis = kinematics.TranslationalJoint, f.TranslationAxis()
 		default:
 			return nil, nil, errors.Errorf(
 				"frame %q takes %d positions and is neither a revolute nor a prismatic joint, which trajex cannot express", name, dof)
 		}
+		if dof != 1 {
+			return nil, nil, errors.Errorf("frame %q has one axis but takes %d positions, which trajex cannot express", name, dof)
+		}
+		xyz, wxyz := components(origin)
+		joints = append(joints, joint(xyz, wxyz, [3]float64{axis.X, axis.Y, axis.Z}))
+		origin = spatialmath.NewZeroPose()
 		inputs = append(inputs, cf.Offset)
 	}
 
 	// the tool center point extends whatever follows the last joint, and the two
-	// together become the chain's final fixed joint. It is added even when both
-	// are the identity, since it costs nothing and gives every chain the same shape
+	// together become the chain's final fixed joint. we add it even when both are
+	// the identity, since it costs nothing and gives every chain the same shape
 	xyz, wxyz := components(spatialmath.Compose(origin, tcp))
 	return append(joints, kinematics.FixedJoint(xyz, wxyz)), inputs, nil
 }

@@ -202,8 +202,10 @@ func TestJointsFromModelBuiltFromFramesMatchesRDK(t *testing.T) {
 	test.That(t, err, test.ShouldNotBeNil)
 	_, err = rdk.JointsFromModel(m, nil)
 	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, err.Error(), test.ShouldContainSubstring, "NewZeroPose")
 	_, _, err = rdk.JointsFromChain(nil, nil)
 	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, err.Error(), test.ShouldContainSubstring, "NewZeroPose")
 }
 
 // A frame that moves in more than one way at once, like RDK's pose frame with
