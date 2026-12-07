@@ -292,7 +292,7 @@ BOOST_AUTO_TEST_CASE(segment_queries_see_either_side_of_a_boundary) {
     BOOST_TEST(static_cast<double>(traj.get_velocity_limits(cursor).s_dot_max_acc) ==
                static_cast<double>(traj.get_velocity_limits(arc, boundary).s_dot_max_acc));
 
-    // The line arriving at the boundary has no curvature, so no acceleration limit curve.
+    // The line arriving at the boundary has no curvature, so its acceleration limit curve is infinite.
     auto incoming = traj.path().begin();
     while ((*std::next(incoming)).start() != boundary) {
         ++incoming;

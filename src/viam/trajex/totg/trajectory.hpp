@@ -417,9 +417,8 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     ///
     /// Computes phase plane velocity limits on a given segment at an arc length.
     ///
-    /// The same as the cursor overload, but evaluated on `segment` rather than on the segment a
-    /// cursor resolves to. A cursor on a segment boundary resolves to the outgoing segment, so
-    /// passing the incoming segment evaluates the limits on the side a trajectory arrives through.
+    /// A cursor on a segment boundary resolves to the outgoing segment. Passing the incoming segment
+    /// here evaluates the limits on the side through which a trajectory arrives at the boundary.
     ///
     /// @param segment Segment to evaluate on
     /// @param s Arc length within `[segment.start(), segment.end()]`
@@ -431,7 +430,7 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     ///
     /// Computes the joint and TCP velocity limit curves separately on a given segment at an arc length.
     ///
-    /// The same as the cursor overload, evaluated on `segment`. See
+    /// This is the cursor overload evaluated on `segment`. See
     /// get_velocity_limits(const path::segment::view&, arc_length) for why a segment is given.
     ///
     /// @param segment Segment to evaluate on
@@ -445,7 +444,7 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     /// Computes the combined velocity limits and their joint and TCP components in one evaluation,
     /// on a given segment at an arc length.
     ///
-    /// The same as the cursor overload, evaluated on `segment`. See
+    /// This is the cursor overload evaluated on `segment`. See
     /// get_velocity_limits(const path::segment::view&, arc_length) for why a segment is given.
     ///
     /// @param segment Segment to evaluate on
@@ -458,7 +457,7 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     ///
     /// Computes phase plane acceleration bounds on a given segment at an arc length and velocity.
     ///
-    /// The same as the cursor overload, evaluated on `segment`. See
+    /// This is the cursor overload evaluated on `segment`. See
     /// get_velocity_limits(const path::segment::view&, arc_length) for why a segment is given.
     ///
     /// @param segment Segment to evaluate on

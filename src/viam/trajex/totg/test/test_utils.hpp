@@ -160,8 +160,8 @@ struct validation_tolerances {
 /// Validates fundamental trajectory invariants.
 void validate_trajectory_invariants(const trajectory& traj, const validation_tolerances& tolerances = {});
 
-/// Validates joint-space kinematic bounds across a dense sampling of the trajectory, and exactly at its
-/// integration points, and the TCP speed at both when the trajectory has a TCP limit.
+/// Validates joint-space kinematic bounds across a dense sampling of the trajectory and exactly at its
+/// integration points. When the trajectory has a TCP limit, it validates the TCP speed at both as well.
 ///
 /// Checks at integration points:
 ///   - Velocity and acceleration bounds, computed from the path's derivatives. Acceleration is checked as

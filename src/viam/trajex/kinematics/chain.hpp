@@ -273,9 +273,9 @@ class VIAM_TRAJEX_TOTG_API chain {
     /// Computes the linear speed of the chain's last frame at joint positions q and joint velocities
     /// q_dot.
     ///
-    /// That is the speed a TCP limit caps. Trajex does not need this itself, since tcp_limits limits
-    /// the speed through its own evaluator. It exists so that a caller can check a trajectory against
-    /// the cap independently of that evaluator.
+    /// This is the speed a TCP limit caps. Trajex does not use it, because `tcp_limits` caps the
+    /// speed through its own evaluator. It exists so that a caller can check a trajectory against the
+    /// cap independently of that evaluator.
     ///
     /// @param q (N_actuated,) joint positions, in chain order
     /// @param q_dot (N_actuated,) joint velocities

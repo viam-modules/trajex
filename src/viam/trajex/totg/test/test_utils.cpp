@@ -55,8 +55,8 @@ namespace {
 constexpr bool k_log_met_expectations = false;
 
 // The segments on either side of an integration point. A point departs along the outgoing segment and arrives
-// along the incoming one, and away from a boundary they are the same segment. The first point has no arrival
-// side, and the last has no departure side.
+// along the incoming one. Away from a boundary these are the same segment. The first point has no arrival side,
+// and the last has no departure side.
 struct point_sides {
     std::optional<path::segment::view> departure;
     std::optional<path::segment::view> arrival;
@@ -551,10 +551,10 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
         }
         verify(time_increasing, s_increasing);
 
-        // Phase plane constraints. A point's s_dot is judged against the velocity limit on the segment it departs
-        // along, and at a boundary or the end of the path against the one it arrived along as well. A point's
-        // s_ddot carries its step, so it is judged at both ends of that step: departing this point along the
-        // outgoing segment, and arriving at the next along the segment the step traversed.
+        // Phase plane constraints. A point's s_dot is judged against the velocity limit of the segment it departs
+        // along. At a boundary, and at the end of the path, it is also judged against the segment it arrived
+        // along. A point's s_ddot belongs to the step it starts, so it is judged where that step departs and again
+        // where the step arrives at the next point.
         using point_band_criterion = criterion<at_point, band_comparison>;
         criterion<at_point, limit_comparison> phase_plane_point_velocity{"phase-plane velocity limit",
                                                                          tolerances.phase_plane_point_velocity};
@@ -580,8 +580,8 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
                 }
 
                 // Above this side's acceleration limit curve no s_ddot is feasible and the bounds do not exist, so
-                // there is no acceleration to judge. The velocity limit fails there instead, and the joint checks
-                // measure what the excess costs.
+                // there is no acceleration to judge. The velocity limit check records the excess instead, and the
+                // joint checks measure what it costs.
                 if (pt.s_dot <= limits.s_dot_max_acc) {
                     const auto bounds = traj.get_acceleration_bounds(view, pt.s, pt.s_dot);
                     acceleration.add(where,

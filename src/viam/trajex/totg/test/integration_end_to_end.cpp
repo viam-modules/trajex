@@ -300,7 +300,7 @@ BOOST_DATA_TEST_CASE(ur_arm_incremental_waypoints_with_reversals,
     }
 
     // TODO(RSDK-13890): Remove these required tolerances. The worst excess is the same at every waypoint
-    // count, and the number of violations grows with the waypoints, so it is recorded per count.
+    // count. The number of violations grows with the waypoints, so it is recorded per count.
     if (profile.name == "all_accel_constrained" && num_waypoints >= 5) {
         static const std::map<std::size_t, std::size_t> arrival_violations = {{5, 194},
                                                                               {6, 194},

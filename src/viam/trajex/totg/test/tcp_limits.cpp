@@ -37,14 +37,14 @@ inline trajectory::options base_2dof_options() {
     return trajectory::options{.max_velocity = xvector<>{100.0, 100.0}, .max_acceleration = xvector<>{1000.0, 1000.0}};
 }
 
-// The TCP limit these tests apply, to the planar two-link arm.
+// Builds the TCP limit these tests apply to the planar two-link arm.
 trajectory::tcp_limits planar_tcp_limits(double max_linear_speed) {
     return trajectory::tcp_limits::from(test::planar_two_link_chain(), max_linear_speed);
 }
 
-// The fastest the planar arm's TCP moves over a finished trajectory. The samples are spaced evenly
-// over the whole duration, and the last lands exactly on the end, where stamping artifacts at the
-// terminal instant would show.
+// Returns the fastest the planar arm's TCP moves over a finished trajectory. The samples are spaced
+// evenly over the whole duration, and the last one lands exactly on the end, because stamping
+// artifacts at the terminal instant would show there.
 double max_sampled_tcp_speed(const trajectory& traj, int samples = 1000) {
     const auto chain = test::planar_two_link_chain();
     double peak = 0.0;
