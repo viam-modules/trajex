@@ -301,11 +301,9 @@ func TestJointsFromChainFollowsAPartHungInsideAPart(t *testing.T) {
 	}
 }
 
-// A chain cut out of the machine between two frames of the caller's choosing,
-// here the arm seen from its mount, takes only the arm's positions, and the
-// inputs JointsFromChain reports say where in the schema's vector to gather
-// them. The composed end has to land where RDK's frame system puts the arm
-// relative to the mount, whatever the gantry and the other arm are doing.
+// The arm seen from its mount takes only the arm's positions, gathered through
+// the schema's vector, and its end has to land where RDK's frame system puts
+// it relative to that base, whatever the gantry and the other arm are doing.
 func TestJointsFromChainBetweenTwoFrames(t *testing.T) {
 	gantry := loadModel(t, "referenceframe/testfiles/example_gantry.json", "gantry")
 	arm := loadModel(t, "components/arm/kinematics/ur5e.json", "arm")
@@ -343,4 +341,25 @@ func TestJointsFromChainBetweenTwoFrames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A chain that moves nothing is not what a caller asking for a speed cap meant,
+// the same frame given twice or a model with no joints.
+func TestJointsFromChainRefusesAChainThatMovesNothing(t *testing.T) {
+	arm := loadModel(t, "components/arm/kinematics/ur5e.json", "arm")
+	parts := []*referenceframe.FrameSystemPart{
+		{FrameConfig: referenceframe.NewLinkInFrame(referenceframe.World, spatialmath.NewZeroPose(), "arm", nil), ModelFrame: arm},
+	}
+	fs, err := referenceframe.NewFrameSystem("machine", parts, nil)
+	test.That(t, err, test.ShouldBeNil)
+	chain, _, err := fs.ChainFrom("arm", "arm")
+	test.That(t, err, test.ShouldBeNil)
+	test.That(t, chain, test.ShouldBeEmpty)
+	_, _, err = rdk.JointsFromChain(chain, spatialmath.NewZeroPose())
+	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, err.Error(), test.ShouldContainSubstring, "moves no joint")
+
+	_, err = rdk.JointsFromModel(referenceframe.NewSimpleModel("empty"), spatialmath.NewZeroPose())
+	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, err.Error(), test.ShouldContainSubstring, "moves no joint")
 }

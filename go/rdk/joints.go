@@ -15,32 +15,22 @@ import (
 	"github.com/viam-modules/trajex/go/kinematics"
 )
 
-// JointsFromModel describes the serial chain from the base of m out to a tool
-// center point, which is where a TCP speed cap applies. The result is meant
-// to be passed to kinematics.NewChain, and always ends in a fixed joint.
+var errMovesNothing = errors.New("chain moves no joint, so the tool center point never moves and there is nothing to cap")
+
+// JointsFromModel describes the chain from the base of m out to a tool center
+// point as trajex joints for kinematics.NewChain, ending in a fixed joint.
+// Joint limits stay m.DoF(), in the order the chain's joints take positions.
 //
-// tcp is the pose of the tool center point relative to the model's output
-// frame, the frame whose pose m.Transform reports. Where that point lies
-// depends on what is mounted on the arm, which only the caller knows, so it
-// must always be given. A caller capping the end of the arm itself passes
-// spatialmath.NewZeroPose().
+// tcp is the pose of the tool center point in the model's output frame, in
+// millimetres, so a cap in metres per second is multiplied by 1000 first. Only
+// the caller knows what is on the arm, so it is always given, and
+// spatialmath.NewZeroPose() caps the end of the arm itself.
 //
-// The translation in tcp is in millimetres, like the model, and a TCP speed
-// cap for the resulting chain is in millimetres per second, so a cap held in
-// metres per second, such as MaxTCPSpeedMPerSec, must be multiplied by 1000.
-//
-// JointsFromModel only maps geometry. The model's joint limits and TCP cap
-// are not carried over, since how they combine with what a particular call
-// asks for is the caller's policy. The limits are m.DoF(), in the order the
-// chain's moving joints take their positions.
-//
-// The chain takes the model's positions as they are, so every input of the
-// model has to be a joint on the path to its output frame, in order. A model
-// that takes a position for a joint off the path, such as a gripper's finger,
-// is an error, and so is a model built over a frame system of parts, which
-// carries each part as one frame taking the part's positions whole. The chain
-// of a machine comes from FrameSystem.ChainFrom, and JointsFromChain takes it
-// and says where each position comes from.
+// Every input of m has to be a joint on the path to its output frame, in
+// order, since the chain takes the model's positions as they are. A finger
+// off the path and a model over a frame system of parts, which carries each
+// part as one frame, are errors. A machine's chain comes from
+// FrameSystem.ChainFrom and JointsFromChain.
 func JointsFromModel(m referenceframe.Model, tcp spatialmath.Pose) ([]kinematics.Joint, error) {
 	if m == nil {
 		return nil, errors.New("trajex/rdk: model is nil")
@@ -62,26 +52,29 @@ func JointsFromModel(m referenceframe.Model, tcp spatialmath.Pose) ([]kinematics
 			"trajex/rdk: model %q takes %d positions, but the path to its output frame moves joints %v at positions %v, so positions meant for the model would drive the wrong joints",
 			m.Name(), len(m.DoF()), movingNames(chain), inputs)
 	}
+	if len(inputs) == 0 {
+		return nil, errors.Wrapf(errMovesNothing, "trajex/rdk: model %q", m.Name())
+	}
 	return joints, nil
 }
 
 // JointsFromChain describes a chain of RDK frames, as Model.Chain or
 // FrameSystem.ChainFrom returns it, as trajex joints for kinematics.NewChain,
-// ending in a fixed joint that carries tcp past the chain's last frame as
-// JointsFromModel does.
+// ending in a fixed joint that carries tcp past the last frame. The second
+// result says for each position of the chain which input feeds it, into the
+// model's inputs or the vector the schema lays out, so a caller gathers a
+// waypoint's positions through it.
 //
-// The chain's positions are its moving joints in order, and the second result
-// says for each of them which input feeds it, an index into the model's inputs
-// for Model.Chain and into the vector the schema lays out for
-// FrameSystem.ChainFrom, so a caller holding the chain of an arm on a gantry
-// seen from its mount gathers a waypoint's positions through it.
-//
-// A joint that follows another joint, and a frame that moves but is neither a
-// revolute nor a prismatic joint, are errors, since trajex cannot drive them.
+// A joint that follows another and a moving frame that is neither revolute
+// nor prismatic are errors, since trajex cannot drive them. So is a chain that
+// moves no joint, which means the caller has the wrong frames in hand.
 func JointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([]kinematics.Joint, []int, error) {
 	joints, inputs, err := jointsFromChain(chain, tcp)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "trajex/rdk")
+	}
+	if len(inputs) == 0 {
+		return nil, nil, errors.Wrap(errMovesNothing, "trajex/rdk")
 	}
 	return joints, inputs, nil
 }
@@ -142,9 +135,9 @@ func jointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([
 		inputs = append(inputs, cf.Offset)
 	}
 
-	// the tool center point extends whatever follows the last joint, and the two
-	// together become the chain's final fixed joint. we add it even when both are
-	// the identity, since it costs nothing and gives every chain the same shape
+	// whatever follows the last joint and the tool center point make the final
+	// fixed joint, added even when both are the identity so every chain has
+	// the same shape
 	xyz, wxyz := components(spatialmath.Compose(origin, tcp))
 	return append(joints, kinematics.FixedJoint(xyz, wxyz)), inputs, nil
 }
