@@ -83,11 +83,11 @@ BOOST_AUTO_TEST_CASE(zero_vel_limit_stationary_joint_succeeds) {
                            xvector<>{10.0, 10.0, 10.0},
                            {
                                .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                             .required = {{.percent = 0.61, .violations = 24}}},
+                                                             .required = {{.percent = 0.501, .violations = 18}}},
                                .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                                               .required = {{.percent = 0.48, .violations = 27}}},
+                                                                               .required = {{.percent = 0.395, .violations = 21}}},
                                .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                                    .required = {{.percent = 0.67, .violations = 13}}},
+                                                                    .required = {{.percent = 0.549, .violations = 9}}},
                            });
 }
 
@@ -106,11 +106,11 @@ BOOST_AUTO_TEST_CASE(zero_accel_limit_stationary_joint_succeeds) {
                            xvector<>{10.0, 10.0, 0.0},
                            {
                                .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                             .required = {{.percent = 1, .violations = 42}}},
+                                                             .required = {{.percent = 0.838, .violations = 33}}},
                                .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                                               .required = {{.percent = 0.76, .violations = 33}}},
+                                                                               .required = {{.percent = 0.625, .violations = 26}}},
                                .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                                    .required = {{.percent = 1.6, .violations = 54}}},
+                                                                    .required = {{.percent = 1.3, .violations = 43}}},
                            });
 }
 
@@ -129,11 +129,11 @@ BOOST_AUTO_TEST_CASE(zero_vel_and_accel_limit_stationary_joint_succeeds) {
                            xvector<>{10.0, 10.0, 0.0},
                            {
                                .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                             .required = {{.percent = 0.61, .violations = 24}}},
+                                                             .required = {{.percent = 0.501, .violations = 18}}},
                                .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                                               .required = {{.percent = 0.48, .violations = 27}}},
+                                                                               .required = {{.percent = 0.395, .violations = 21}}},
                                .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                                    .required = {{.percent = 0.67, .violations = 13}}},
+                                                                    .required = {{.percent = 0.549, .violations = 9}}},
                            });
 }
 

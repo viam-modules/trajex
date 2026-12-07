@@ -30,7 +30,8 @@ bool passes(const limit_comparison& c, double tolerance_percent) {
 }
 
 bool passes(const band_comparison& c, double tolerance_percent) {
-    const auto margin = std::max(std::abs(c.upper), std::abs(c.lower)) * (tolerance_percent / 100.0);
+    const auto magnitude = [](double bound) { return std::isinf(bound) ? 0.0 : std::abs(bound); };
+    const auto margin = std::max(magnitude(c.lower), magnitude(c.upper)) * (tolerance_percent / 100.0);
     return c.value >= c.lower - margin && c.value <= c.upper + margin;
 }
 
@@ -102,13 +103,23 @@ BOOST_AUTO_TEST_CASE(band) {
     check_tolerance_needed(band_comparison{.value = 1.5, .lower = -1.0, .upper = 1.0}, 50.0);
     check_tolerance_needed(band_comparison{.value = -3.0, .lower = -1.0, .upper = 1.0}, 200.0);
 
-    // The margin scales with the larger bound, not the one crossed: half a unit over the upper bound of
-    // [-3, 1] is a sixth of 3, not half of 1.
+    // The band's magnitude sets the scale, whichever bound is crossed. Half a unit past either bound of [-3, 1]
+    // is a sixth of 3.
     check_tolerance_needed(band_comparison{.value = 1.5, .lower = -3.0, .upper = 1.0}, 100.0 / 6.0);
     check_tolerance_needed(band_comparison{.value = -3.5, .lower = -3.0, .upper = 1.0}, 100.0 / 6.0);
 
+    // A rounding-sized excess past a bound near zero is small against the band, not against that bound.
+    check_tolerance_needed(band_comparison{.value = -2e-6, .lower = -1e-6, .upper = 0.1}, 1e-3);
+
     // Both bounds on one side of zero, as where the trajectory must decelerate.
     check_tolerance_needed(band_comparison{.value = -0.5, .lower = -2.0, .upper = -1.0}, 25.0);
+
+    // A band closed to a point.
+    check_tolerance_needed(band_comparison{.value = 5.5, .lower = 5.0, .upper = 5.0}, 10.0);
+
+    // An infinite bound has no magnitude, so the finite one sets the scale.
+    check_tolerance_needed(band_comparison{.value = 1.5, .lower = -k_infinity, .upper = 1.0}, 50.0);
+    check_tolerance_needed(band_comparison{.value = -1.0e9, .lower = -k_infinity, .upper = 1.0}, 0.0);
 }
 
 BOOST_AUTO_TEST_CASE(band_of_zero_admits_only_zero) {
@@ -262,27 +273,26 @@ BOOST_AUTO_TEST_SUITE_END()  // criterion_tests
 
 BOOST_AUTO_TEST_SUITE(verdict_tests)
 
-BOOST_AUTO_TEST_CASE(mitigation_is_inside_the_window_at_every_scale) {
+BOOST_AUTO_TEST_CASE(mitigation_records_the_measurement) {
     const auto example = *verdict::mitigation_for(213.4, 14);
-    BOOST_TEST(example.percent == 260.0);
-    BOOST_TEST(example.violations == 19U);
-    BOOST_TEST(verdict::mitigation_for(0.37, 0)->percent == 0.45, boost::test_tools::tolerance(1e-12));
+    BOOST_TEST(example.percent == 214.0);
+    BOOST_TEST(example.violations == 14U);
+    BOOST_TEST(verdict::mitigation_for(0.1008, 3)->percent == 0.101, boost::test_tools::tolerance(1e-12));
+    BOOST_TEST(verdict::mitigation_for(0.37, 3)->percent == 0.37, boost::test_tools::tolerance(1e-12));
     BOOST_TEST(!verdict::mitigation_for(k_infinity, 3).has_value());
     BOOST_TEST(!verdict::mitigation_for(0.0, 0).has_value());
 
-    // From 1e-4 to just under 1e5, in steps of 7%.
+    // Sweep from 1e-4 to just under 1e5 in steps of 7%. Each mitigation should land less than one percent above
+    // the measurement, and no further below it than the whisker taken off before rounding. It should also pass
+    // its own judgement.
     for (int step = 0; step < 307; ++step) {
         const auto worst = 1e-4 * std::pow(1.07, step);
         BOOST_TEST_CONTEXT("worst=" << worst) {
-            const auto percent = verdict::mitigation_for(worst, 1)->percent;
-            BOOST_TEST(percent >= worst);
-            BOOST_TEST(percent <= verdict::k_window * worst);
+            const auto m = *verdict::mitigation_for(worst, 1);
+            BOOST_TEST(m.percent >= worst * (1.0 - 1e-9));
+            BOOST_TEST(m.percent < worst * 1.01);
+            check_problems(verdict::render({.desired = 1e-5, .required = m}, {.worst_needed_percent = worst, .violations = 1}), {});
         }
-    }
-    for (std::size_t actual = 0; actual < 2000; ++actual) {
-        const auto violations = verdict::mitigation_for(1.0, actual)->violations;
-        BOOST_TEST_REQUIRE(violations >= actual);
-        BOOST_TEST_REQUIRE(static_cast<double>(violations) <= (verdict::k_window * static_cast<double>(actual)) + 2.0);
     }
 }
 
@@ -293,8 +303,8 @@ BOOST_AUTO_TEST_CASE(without_required) {
     const auto beyond = verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 213.4, .violations = 14});
     check_problems(beyond, {verdict::k_beyond_desired});
     BOOST_REQUIRE(beyond.mitigation.has_value());
-    BOOST_TEST(beyond.mitigation->percent == 260.0);
-    BOOST_TEST(beyond.mitigation->violations == 19U);
+    BOOST_TEST(beyond.mitigation->percent == 214.0);
+    BOOST_TEST(beyond.mitigation->violations == 14U);
 
     // A desired tolerance below the default is held to just the same.
     check_problems(verdict::render(tolerances{.desired = 0.001}, {.worst_needed_percent = 0.0005, .violations = 0}), {});
@@ -316,26 +326,34 @@ BOOST_AUTO_TEST_CASE(required_within_its_window_passes) {
 }
 
 BOOST_AUTO_TEST_CASE(beyond_required_is_mitigated) {
-    const auto v = verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 230.0, .violations = 14});
+    const auto v = verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 232.0, .violations = 14});
     check_problems(v, {verdict::k_beyond_required});
     BOOST_TEST(v.mitigation.has_value());
 }
 
-BOOST_AUTO_TEST_CASE(required_window_edges) {
-    check_problems(verdict::render(relaxed(0.1, 150.0, 10), {.worst_needed_percent = 100.0, .violations = 10}), {});
-    check_problems(verdict::render(relaxed(0.1, 150.0001, 10), {.worst_needed_percent = 100.0, .violations = 10}),
-                   {verdict::k_required_too_loose});
-    check_problems(verdict::render(relaxed(0.1, 100.0, 10), {.worst_needed_percent = 100.0, .violations = 10}), {});
-    check_problems(verdict::render(relaxed(0.1, 99.9999, 10), {.worst_needed_percent = 100.0, .violations = 10}),
-                   {verdict::k_beyond_required});
+BOOST_AUTO_TEST_CASE(required_allowance_edges) {
+    // Needed may rise to the regression allowance times the record, and no further.
+    const auto highest = 100.0 * verdict::k_regression_allowance;
+    check_problems(verdict::render(relaxed(0.1, 100.0, 10), {.worst_needed_percent = highest, .violations = 10}), {});
+    check_problems(
+        verdict::render(relaxed(0.1, 100.0, 10), {.worst_needed_percent = std::nextafter(highest, k_infinity), .violations = 10}),
+        {verdict::k_beyond_required});
+
+    // It may fall until the record is the improvement threshold times it, and no further.
+    const auto loosest = 100.0 * verdict::k_improvement_threshold;
+    check_problems(verdict::render(relaxed(0.1, loosest, 10), {.worst_needed_percent = 100.0, .violations = 10}), {});
+    check_problems(
+        verdict::render(relaxed(0.1, std::nextafter(loosest, k_infinity), 10), {.worst_needed_percent = 100.0, .violations = 10}),
+        {verdict::k_required_too_loose});
 }
 
-BOOST_AUTO_TEST_CASE(violation_count_window_edges) {
+BOOST_AUTO_TEST_CASE(violation_count_allowance_edges) {
     check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 14}), {});
-    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 15}),
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 15}), {});  // 15 <= 1.05 * 14 + 1
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 16}),
                    {verdict::k_more_violations_than_expected});
-    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 8}), {});  // 14 <= 1.5 * 8 + 2
-    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 7}),
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 12}), {});  // 14 <= 1.1 * 12 + 1
+    check_problems(verdict::render(relaxed(0.1, 220.0, 14), {.worst_needed_percent = 213.4, .violations = 11}),
                    {verdict::k_far_fewer_violations_than_expected});
 }
 
@@ -354,6 +372,14 @@ BOOST_AUTO_TEST_CASE(required_is_no_longer_needed_within_desired) {
                    {verdict::k_required_no_longer_needed});
 }
 
+BOOST_AUTO_TEST_CASE(required_is_kept_just_under_desired) {
+    // Just under desired, within the regression allowance, a criterion keeps its required tolerance and passes.
+    // Its recorded count is not held against the zero count there.
+    check_problems(verdict::render(relaxed(0.1, 0.2, 14), {.worst_needed_percent = 0.098, .violations = 0}), {});
+    check_problems(verdict::render(relaxed(0.1, 0.2, 14), {.worst_needed_percent = 0.09, .violations = 0}),
+                   {verdict::k_required_no_longer_needed});
+}
+
 BOOST_AUTO_TEST_CASE(inconsistent_measurements_are_reported_alone) {
     check_problems(verdict::render(tolerances{.desired = 0.1}, {.worst_needed_percent = 5.0, .violations = 0}),
                    {verdict::k_inconsistent_measurement});
@@ -362,7 +388,7 @@ BOOST_AUTO_TEST_CASE(inconsistent_measurements_are_reported_alone) {
 }
 
 BOOST_AUTO_TEST_CASE(a_criterion_judges_itself) {
-    point_limit_criterion c{"limit", relaxed(50.0, 300.0, 3)};
+    point_limit_criterion c{"limit", relaxed(50.0, 260.0, 3)};
     c.add(point(0), needing(25.0));
     c.add(point(1), needing(100.0));
     c.add(point(2), needing(250.0));
@@ -400,9 +426,9 @@ BOOST_AUTO_TEST_CASE(failure_messages_say_which_way_the_change_went) {
         return failure_message(c, c.judge()).find(text) != std::string::npos;
     };
 
-    point_limit_criterion regressed{"limit", relaxed(50.0, 300.0, 3)};
+    point_limit_criterion regressed{"limit", relaxed(50.0, 300.0, 1)};
     regressed.add(point(0), needing(400.0));
-    BOOST_TEST(says(regressed, "This is a regression. Required 490% and 3 violations would pass, but loosening needs a reason"));
+    BOOST_TEST(says(regressed, "This is a regression. Required 400% and 1 violations would pass, but loosening needs a reason"));
 
     point_limit_criterion improved{"limit", relaxed(50.0, 300.0, 3)};
     for (std::size_t i = 0; i < 3; ++i) {
@@ -410,7 +436,7 @@ BOOST_AUTO_TEST_CASE(failure_messages_say_which_way_the_change_went) {
     }
     improved.add(point(3), needing(0.0));
     BOOST_TEST(says(improved, "measured 3 violations in 4 checks"));
-    BOOST_TEST(says(improved, "This is an improvement. Tighten to required 120% and 5 violations"));
+    BOOST_TEST(says(improved, "This is an improvement. Tighten to required 100% and 3 violations"));
 
     point_limit_criterion no_longer_needed{"limit", relaxed(50.0, 300.0, 3)};
     no_longer_needed.add(point(0), needing(25.0));

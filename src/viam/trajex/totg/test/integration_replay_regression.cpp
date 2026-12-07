@@ -70,15 +70,15 @@ BOOST_AUTO_TEST_CASE(gp12_backward_integration_exceeded_limit_curve) {
     generate_trajectory_from_replay_file(
         "gp12_backward_integration_exceeded-20260305.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 270, .violations = 37}}},
+                                            .required = {{.percent = 217, .violations = 29}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 37, .violations = 12694}}},
+                                       .required = {{.percent = 30.6, .violations = 10363}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 28, .violations = 11594}}},
+                                                         .required = {{.percent = 22.5, .violations = 9465}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 4.7, .violations = 19}}},
+                                                .required = {{.percent = 3.85, .violations = 14}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 49, .violations = 11469}}}});
+                                              .required = {{.percent = 40.3, .violations = 9363}}}});
 }
 
 BOOST_AUTO_TEST_CASE(gp12_splice_point_infeasible_acceleration) {
@@ -86,15 +86,15 @@ BOOST_AUTO_TEST_CASE(gp12_splice_point_infeasible_acceleration) {
     generate_trajectory_from_replay_file(
         "gp12_splice_point_infeasible-20260305.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 210, .violations = 32}}},
+                                            .required = {{.percent = 170, .violations = 25}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 66, .violations = 15705}}},
+                                       .required = {{.percent = 53.9, .violations = 12822}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 50, .violations = 13469}}},
+                                                         .required = {{.percent = 41, .violations = 10996}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 8.9, .violations = 27}}},
+                                                .required = {{.percent = 7.3, .violations = 21}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 81, .violations = 16352}}}});
+                                              .required = {{.percent = 66.3, .violations = 13350}}}});
 }
 
 BOOST_AUTO_TEST_CASE(lab_sander_05072026_backward_integration_exceeded_limit_curve) {
@@ -102,15 +102,15 @@ BOOST_AUTO_TEST_CASE(lab_sander_05072026_backward_integration_exceeded_limit_cur
     generate_trajectory_from_replay_file(
         "lab_sander_backward_integration_exceeded-20260507.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 68, .violations = 30}}},
+                                            .required = {{.percent = 55.2, .violations = 23}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 92, .violations = 5492}}},
+                                       .required = {{.percent = 75.1, .violations = 4483}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 64, .violations = 4774}}},
+                                                         .required = {{.percent = 51.9, .violations = 3897}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 2.6, .violations = 10}}},
+                                                .required = {{.percent = 2.15, .violations = 7}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 100, .violations = 5316}}}});
+                                              .required = {{.percent = 81.3, .violations = 4339}}}});
 }
 
 // Regression test for a forward-integration numerical artifact: when the breach bisection collapses
@@ -132,7 +132,7 @@ BOOST_AUTO_TEST_CASE(gp12_forward_step_sddot_within_acceleration_bounds) {
                                           .phase_plane_step_position_consistency = {.desired = 0.001},
                                           .phase_plane_step_velocity_consistency = {.desired = 0.001},
                                           .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                                               .required = {{.percent = 0.12, .violations = 10}}}});
+                                                                               .required = {{.percent = 0.101, .violations = 7}}}});
 }
 
 BOOST_AUTO_TEST_CASE(vik_182_forward_integration_acc_natural_escape_stall) {
@@ -146,15 +146,15 @@ BOOST_AUTO_TEST_CASE(vik_182_forward_integration_acc_natural_escape_stall) {
     generate_trajectory_from_replay_file(
         "VIK-182-stall.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 210, .violations = 50}}},
+                                            .required = {{.percent = 170, .violations = 40}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 100, .violations = 13796}}},
+                                       .required = {{.percent = 84.4, .violations = 11263}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 78, .violations = 13831}}},
+                                                         .required = {{.percent = 64.1, .violations = 11292}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 30, .violations = 21}}},
+                                                .required = {{.percent = 24.4, .violations = 16}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 110, .violations = 9826}}}});
+                                              .required = {{.percent = 91, .violations = 8022}}}});
 }
 
 // The same check as tcp_limits_tests/terminal_acceleration_finite_and_sampleable_at_exact_duration,
@@ -268,14 +268,15 @@ BOOST_AUTO_TEST_CASE(orbsanding_3df3ece3_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-3df3ece3127a07f6554713f4449cc8b2_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 120, .violations = 4}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 19, .violations = 106}}},
+                                            .required = {{.percent = 100, .violations = 2}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 15.3, .violations = 85}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 14, .violations = 115}}},
+                                                         .required = {{.percent = 11.5, .violations = 93}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 0.91, .violations = 3}}},
+                                                .required = {{.percent = 0.746, .violations = 1}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 21, .violations = 53}}}});
+                                              .required = {{.percent = 17.4, .violations = 42}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_462bf0f9_trajectory_generation) {
@@ -283,15 +284,15 @@ BOOST_AUTO_TEST_CASE(orbsanding_462bf0f9_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-462bf0f94d9ebb7ccc71c6d8cd621533_plan002_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 5.6, .violations = 20}}},
+                                            .required = {{.percent = 4.61, .violations = 15}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 25, .violations = 1539}}},
+                                       .required = {{.percent = 20.3, .violations = 1255}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 19, .violations = 1670}}},
+                                                         .required = {{.percent = 15.4, .violations = 1362}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 5.6, .violations = 15}}},
+                                                .required = {{.percent = 4.61, .violations = 11}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 29, .violations = 755}}}});
+                                              .required = {{.percent = 23.3, .violations = 615}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_9b8bc795_trajectory_generation) {
@@ -299,14 +300,15 @@ BOOST_AUTO_TEST_CASE(orbsanding_9b8bc795_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-9b8bc79585b192039f38325713fb7a12_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 260, .violations = 22}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 58, .violations = 983}}},
+                                            .required = {{.percent = 213, .violations = 17}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 47.4, .violations = 801}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 53, .violations = 1023}}},
+                                                         .required = {{.percent = 43.5, .violations = 834}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 45, .violations = 13}}},
+                                                .required = {{.percent = 36.6, .violations = 9}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 63, .violations = 516}}}});
+                                              .required = {{.percent = 51.7, .violations = 420}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_a40fcf17_trajectory_generation) {
@@ -314,15 +316,15 @@ BOOST_AUTO_TEST_CASE(orbsanding_a40fcf17_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-a40fcf17e8a3bb17d6998a5cd028d736_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 120, .violations = 9}}},
+                                            .required = {{.percent = 100, .violations = 6}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 7.4, .violations = 482}}},
+                                       .required = {{.percent = 6.05, .violations = 392}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 7.5, .violations = 518}}},
+                                                         .required = {{.percent = 6.15, .violations = 422}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 1.6, .violations = 4}}},
+                                                .required = {{.percent = 1.33, .violations = 2}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 11, .violations = 246}}}});
+                                              .required = {{.percent = 9.37, .violations = 200}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_6a16b075_533248da_trajectory_generation, *boost::unit_test::disabled()) {
@@ -335,15 +337,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_c89a6776_3ce29d66_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=c89a6776-85f5-4fa2-9919-eb486bc953d8_3ce29d66-8fc6-44de-bb33-45811ad671b5_arm.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 120, .violations = 74}}},
+                                            .required = {{.percent = 100, .violations = 59}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 86, .violations = 33468}}},
+                                       .required = {{.percent = 70.6, .violations = 27325}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 64, .violations = 35406}}},
+                                                         .required = {{.percent = 52.2, .violations = 28908}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 3.3, .violations = 33}}},
+                                                .required = {{.percent = 2.7, .violations = 26}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 88, .violations = 21264}}}});
+                                              .required = {{.percent = 72.1, .violations = 17361}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_c89a6776_4c48331e_trajectory_generation) {
@@ -351,15 +353,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_c89a6776_4c48331e_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=c89a6776-85f5-4fa2-9919-eb486bc953d8_4c48331e-9871-4e06-bf93-01eacdb304dc_arm.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 120, .violations = 79}}},
+                                            .required = {{.percent = 100, .violations = 63}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 55, .violations = 38935}}},
+                                       .required = {{.percent = 45.2, .violations = 31789}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 52, .violations = 40903}}},
+                                                         .required = {{.percent = 42.6, .violations = 33396}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 3.3, .violations = 37}}},
+                                                .required = {{.percent = 2.72, .violations = 29}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 88, .violations = 24984}}}});
+                                              .required = {{.percent = 72.1, .violations = 20398}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_1d6726c5_trajectory_generation) {
@@ -367,14 +369,15 @@ BOOST_AUTO_TEST_CASE(orbsanding_1d6726c5_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-1d6726c5d9b8d3af076d8b0979e818c1_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 7.9, .violations = 10}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 29, .violations = 762}}},
+                                            .required = {{.percent = 6.48, .violations = 7}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 23.8, .violations = 621}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 22, .violations = 801}}},
+                                                         .required = {{.percent = 17.7, .violations = 653}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 0.66, .violations = 3}}},
+                                                .required = {{.percent = 0.536, .violations = 1}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 39, .violations = 407}}}});
+                                              .required = {{.percent = 32.2, .violations = 331}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan002_trajectory_generation) {
@@ -382,12 +385,13 @@ BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan002_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-3c08d6c43fb2f6f62fb2994307139311_plan002_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 1.4, .violations = 8}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 24, .violations = 306}}},
+                                            .required = {{.percent = 1.19, .violations = 5}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 19.5, .violations = 249}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 19, .violations = 310}}},
+                                                         .required = {{.percent = 15.5, .violations = 252}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 24, .violations = 163}}}});
+                                              .required = {{.percent = 19.7, .violations = 132}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan003_trajectory_generation) {
@@ -395,12 +399,13 @@ BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan003_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-3c08d6c43fb2f6f62fb2994307139311_plan003_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 0.3, .violations = 4}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 11, .violations = 141}}},
+                                            .required = {{.percent = 0.244, .violations = 2}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 9.23, .violations = 114}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 6.7, .violations = 144}}},
+                                                         .required = {{.percent = 5.5, .violations = 116}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 13, .violations = 77}}}});
+                                              .required = {{.percent = 11, .violations = 62}}}});
 }
 
 // The record behind the TCP-bound benchmark, with the TCP cap binding at every integration point.
@@ -412,11 +417,11 @@ BOOST_AUTO_TEST_CASE(orbsanding_xarm850_tcp_bound_trajectory_generation) {
          .phase_plane_point_acceleration = {.desired = 0.001},
          .phase_plane_step_position_consistency = {.desired = 0.001},
          .phase_plane_step_velocity_consistency = {.desired = 0.001},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 6.2, .violations = 11}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 5.07, .violations = 8}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 4.8, .violations = 11}}},
+                                                         .required = {{.percent = 3.95, .violations = 8}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 7.3, .violations = 5}}}});
+                                              .required = {{.percent = 5.93, .violations = 3}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_2f698337_eae1c945_trajectory_generation) {
@@ -424,15 +429,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_2f698337_eae1c945_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=2f698337-4b93-4e05-a81a-9e0906e5340c_eae1c945-b52b-4043-90c8-ca8234255b51_arm.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 260, .violations = 53}}},
+                                            .required = {{.percent = 214, .violations = 42}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 76, .violations = 3033}}},
+                                       .required = {{.percent = 61.9, .violations = 2475}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 58, .violations = 2875}}},
+                                                         .required = {{.percent = 47.1, .violations = 2346}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 19, .violations = 30}}},
+                                                .required = {{.percent = 15.2, .violations = 23}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 83, .violations = 1802}}}});
+                                              .required = {{.percent = 68.1, .violations = 1470}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_79603105_19c5a723_trajectory_generation) {
@@ -440,15 +445,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_79603105_19c5a723_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=79603105-8826-492c-a189-2d754aa2739c_19c5a723-909a-45c8-afd4-46f025edff81_arm.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 260, .violations = 77}}},
+                                            .required = {{.percent = 213, .violations = 62}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 73, .violations = 4761}}},
+                                       .required = {{.percent = 59.8, .violations = 3886}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 64, .violations = 4485}}},
+                                                         .required = {{.percent = 52.7, .violations = 3661}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 19, .violations = 49}}},
+                                                .required = {{.percent = 15.2, .violations = 39}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 100, .violations = 3377}}}});
+                                              .required = {{.percent = 82.6, .violations = 2756}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_5a3bd423_trajectory_generation) {
@@ -456,15 +461,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_5a3bd423_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=9a116016-eef3-4042-84c8-807d7b14f7e6_5a3bd423-ea97-425b-91b3-b866e93859de_arm.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 250, .violations = 69}}},
+                                            .required = {{.percent = 203, .violations = 55}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 62, .violations = 35030}}},
+                                       .required = {{.percent = 50.9, .violations = 28601}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 60, .violations = 34717}}},
+                                                         .required = {{.percent = 49, .violations = 28345}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 7, .violations = 44}}},
+                                                .required = {{.percent = 5.68, .violations = 35}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 95, .violations = 26817}}}});
+                                              .required = {{.percent = 77.9, .violations = 21895}}}});
 }
 
 BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_85719301_trajectory_generation) {
@@ -472,15 +477,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_85719301_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=9a116016-eef3-4042-84c8-807d7b14f7e6_85719301-2690-4824-8cf7-b436353c5034_arm.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 250, .violations = 62}}},
+                                            .required = {{.percent = 203, .violations = 49}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 68, .violations = 33898}}},
+                                       .required = {{.percent = 55.3, .violations = 27676}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 55, .violations = 33694}}},
+                                                         .required = {{.percent = 45.1, .violations = 27510}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 6.2, .violations = 37}}},
+                                                .required = {{.percent = 5.07, .violations = 29}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 95, .violations = 26055}}}});
+                                              .required = {{.percent = 77.9, .violations = 21273}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_1209a844_trajectory_generation) {
@@ -488,14 +493,14 @@ BOOST_AUTO_TEST_CASE(orbsanding_1209a844_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-1209a844d5354757b74d7917d70e138c_plan007_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 21, .violations = 4}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 21, .violations = 92}}},
+                                            .required = {{.percent = 17, .violations = 2}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 17, .violations = 74}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 21, .violations = 91}}},
+                                                         .required = {{.percent = 17, .violations = 73}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 21, .violations = 4}}},
+                                                .required = {{.percent = 17, .violations = 2}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 21, .violations = 38}}}});
+                                              .required = {{.percent = 17, .violations = 30}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_8d1e0c32_trajectory_generation) {
@@ -503,14 +508,15 @@ BOOST_AUTO_TEST_CASE(orbsanding_8d1e0c32_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-8d1e0c325e7c4c9a8096655fdeedef99_plan002_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 1.9, .violations = 8}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 26, .violations = 272}}},
+                                            .required = {{.percent = 1.54, .violations = 5}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 21.5, .violations = 221}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 39, .violations = 278}}},
+                                                         .required = {{.percent = 31.6, .violations = 226}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
-                                                .required = {{.percent = 0.38, .violations = 3}}},
+                                                .required = {{.percent = 0.308, .violations = 1}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 51, .violations = 128}}}});
+                                              .required = {{.percent = 41.7, .violations = 103}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan001_trajectory_generation) {
@@ -518,12 +524,13 @@ BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan001_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-b3d06c9801b741578b9a9b3b1acf4545_plan001_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 0.33, .violations = 4}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 18, .violations = 73}}},
+                                            .required = {{.percent = 0.273, .violations = 2}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 14.7, .violations = 58}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 14, .violations = 79}}},
+                                                         .required = {{.percent = 11.5, .violations = 63}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 22, .violations = 33}}}});
+                                              .required = {{.percent = 17.7, .violations = 26}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan005_trajectory_generation) {
@@ -531,12 +538,13 @@ BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan005_trajectory_generation) {
     generate_trajectory_from_replay_file(
         "orbsanding-b3d06c9801b741578b9a9b3b1acf4545_plan005_step002_work.trajex-totg-replay.json",
         {.phase_plane_point_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                            .required = {{.percent = 0.33, .violations = 4}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 15, .violations = 81}}},
+                                            .required = {{.percent = 0.272, .violations = 2}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 12.4, .violations = 65}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 11, .violations = 79}}},
+                                                         .required = {{.percent = 9.32, .violations = 63}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 22, .violations = 33}}}});
+                                              .required = {{.percent = 17.6, .violations = 26}}}});
 }
 
 BOOST_AUTO_TEST_CASE(RSDK_14509_orbsanding_13b848ed_run1_trajectory_generation, *boost::unit_test::disabled()) {

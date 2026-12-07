@@ -160,11 +160,11 @@ BOOST_AUTO_TEST_CASE(rising_velocity_curve_no_velocity_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.26, .violations = 13}}},
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.21, .violations = 9}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                        .required = {{.percent = 0.21, .violations = 10}}},
+                                                        .required = {{.percent = 0.168, .violations = 7}}},
         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 0.26, .violations = 11}}},
+                                             .required = {{.percent = 0.21, .violations = 8}}},
     };
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.03);
@@ -256,11 +256,11 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_drops_finds_first_switching_point) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.23, .violations = 11}}},
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.188, .violations = 8}}},
         .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                        .required = {{.percent = 0.18, .violations = 10}}},
+                                                        .required = {{.percent = 0.149, .violations = 7}}},
         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 0.26, .violations = 11}}},
+                                             .required = {{.percent = 0.21, .violations = 8}}},
     };
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.03);
@@ -299,9 +299,9 @@ BOOST_AUTO_TEST_CASE(multiple_velocity_escapes_wider_blends) {
 
     // TODO(RSDK-13890): Remove these required tolerances.
     fixture.validation = {
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.14, .violations = 4}}},
+        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.113, .violations = 2}}},
         .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 0.16, .violations = 6}}},
+                                             .required = {{.percent = 0.128, .violations = 4}}},
     };
 
     fixture.set_max_velocity(xvector<>{0.5, 0.08}).set_max_acceleration(xvector<>{10.0, 10.0}).set_max_blend_deviation(0.05);
