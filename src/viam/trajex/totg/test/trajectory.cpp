@@ -280,13 +280,6 @@ BOOST_AUTO_TEST_CASE(segment_and_cursor_queries_agree_inside_a_segment) {
     const auto bounds_from_segment = traj.get_acceleration_bounds(arc, s, s_dot);
     BOOST_TEST(static_cast<double>(bounds_from_segment.s_ddot_min) == static_cast<double>(bounds_from_cursor.s_ddot_min));
     BOOST_TEST(static_cast<double>(bounds_from_segment.s_ddot_max) == static_cast<double>(bounds_from_cursor.s_ddot_max));
-
-    // Below the acceleration limit curve, the unchecked bounds are the checked ones.
-    const auto unchecked = traj.get_acceleration_bounds_unchecked(arc, s, s_dot);
-    BOOST_TEST(static_cast<double>(unchecked.s_ddot_min) == static_cast<double>(bounds_from_cursor.s_ddot_min));
-    BOOST_TEST(static_cast<double>(unchecked.s_ddot_max) == static_cast<double>(bounds_from_cursor.s_ddot_max));
-    BOOST_TEST(static_cast<double>(traj.get_acceleration_bounds_unchecked(cursor, s_dot).s_ddot_max) ==
-               static_cast<double>(bounds_from_cursor.s_ddot_max));
 }
 
 BOOST_AUTO_TEST_CASE(segment_queries_see_either_side_of_a_boundary) {
@@ -318,10 +311,9 @@ BOOST_AUTO_TEST_CASE(segment_queries_reject_arc_lengths_outside_the_segment) {
 
     BOOST_CHECK_THROW(static_cast<void>(traj.get_velocity_limits(arc, past_end)), std::out_of_range);
     BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds(arc, past_end, arc_velocity{0.1})), std::out_of_range);
-    BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds_unchecked(arc, past_end, arc_velocity{0.1})), std::out_of_range);
 }
 
-BOOST_AUTO_TEST_CASE(unchecked_bounds_report_an_empty_band_above_the_acceleration_curve) {
+BOOST_AUTO_TEST_CASE(segment_bounds_reject_a_velocity_above_the_acceleration_curve) {
     using viam::trajex::arc_length;
     using viam::trajex::arc_velocity;
 
@@ -331,13 +323,7 @@ BOOST_AUTO_TEST_CASE(unchecked_bounds_report_an_empty_band_above_the_acceleratio
     const auto above = arc_velocity{2.0 * static_cast<double>(traj.get_velocity_limits(arc, s).s_dot_max_acc)};
 
     BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds(arc, s, above)), std::runtime_error);
-
-    const auto bounds = traj.get_acceleration_bounds_unchecked(arc, s, above);
-    BOOST_TEST(static_cast<double>(bounds.s_ddot_min) > static_cast<double>(bounds.s_ddot_max));
-
-    const auto from_cursor = traj.get_acceleration_bounds_unchecked(traj.path().create_cursor(s), above);
-    BOOST_TEST(static_cast<double>(from_cursor.s_ddot_min) == static_cast<double>(bounds.s_ddot_min));
-    BOOST_TEST(static_cast<double>(from_cursor.s_ddot_max) == static_cast<double>(bounds.s_ddot_max));
+    BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds(traj.path().create_cursor(s), above)), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

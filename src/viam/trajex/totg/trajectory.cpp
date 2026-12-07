@@ -2368,12 +2368,6 @@ trajectory::acceleration_bounds trajectory::get_acceleration_bounds(const path::
     return compute_acceleration_bounds(tangent, curvature, s_dot, options_.max_acceleration, options_.epsilon);
 }
 
-trajectory::acceleration_bounds trajectory::get_acceleration_bounds_unchecked(const path::cursor& cursor, arc_velocity s_dot) const {
-    const auto tangent = cursor.tangent();
-    const auto curvature = cursor.curvature();
-    return compute_acceleration_bounds_unchecked(tangent, curvature, s_dot, options_.max_acceleration, options_.epsilon);
-}
-
 trajectory::velocity_limits trajectory::get_velocity_limits(const path::segment::view& segment, arc_length s) const {
     return get_velocity_limits_detail(segment, s).limits;
 }
@@ -2395,13 +2389,6 @@ trajectory::acceleration_bounds trajectory::get_acceleration_bounds(const path::
                                                                     arc_length s,
                                                                     arc_velocity s_dot) const {
     return compute_acceleration_bounds(segment.tangent(s), segment.curvature(s), s_dot, options_.max_acceleration, options_.epsilon);
-}
-
-trajectory::acceleration_bounds trajectory::get_acceleration_bounds_unchecked(const path::segment::view& segment,
-                                                                              arc_length s,
-                                                                              arc_velocity s_dot) const {
-    return compute_acceleration_bounds_unchecked(
-        segment.tangent(s), segment.curvature(s), s_dot, options_.max_acceleration, options_.epsilon);
 }
 
 trajectory::cursor trajectory::create_cursor() const {

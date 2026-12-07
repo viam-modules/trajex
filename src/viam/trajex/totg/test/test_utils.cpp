@@ -554,8 +554,7 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
         // Phase plane constraints. A point's s_dot is judged against the velocity limit on the segment it departs
         // along, and at a boundary or the end of the path against the one it arrived along as well. A point's
         // s_ddot carries its step, so it is judged at both ends of that step: departing this point along the
-        // outgoing segment, and arriving at the next along the segment the step traversed. The bounds are taken
-        // unchecked, since a point above the acceleration limit curve is a measurement rather than an error.
+        // outgoing segment, and arriving at the next along the segment the step traversed.
         using point_band_criterion = criterion<at_point, band_comparison>;
         criterion<at_point, limit_comparison> phase_plane_point_velocity{"phase-plane velocity limit",
                                                                          tolerances.phase_plane_point_velocity};
@@ -574,16 +573,22 @@ void validate_trajectory_invariants(const trajectory& traj, const validation_tol
                                         point_band_criterion& acceleration,
                                         bool check_velocity) {
                 const auto where = at_point{.index = i, .s = pt.s, .side = side};
+                const auto limits = traj.get_velocity_limits(view, pt.s);
                 if (check_velocity) {
-                    const auto limits = traj.get_velocity_limits(view, pt.s);
                     const auto s_dot_limit = std::min(static_cast<double>(limits.s_dot_max_vel), static_cast<double>(limits.s_dot_max_acc));
                     phase_plane_point_velocity.add(where, {.value = static_cast<double>(pt.s_dot), .limit = s_dot_limit});
                 }
-                const auto bounds = traj.get_acceleration_bounds_unchecked(view, pt.s, pt.s_dot);
-                acceleration.add(where,
-                                 {.value = static_cast<double>(s_ddot),
-                                  .lower = static_cast<double>(bounds.s_ddot_min),
-                                  .upper = static_cast<double>(bounds.s_ddot_max)});
+
+                // Above this side's acceleration limit curve no s_ddot is feasible and the bounds do not exist, so
+                // there is no acceleration to judge. The velocity limit fails there instead, and the joint checks
+                // measure what the excess costs.
+                if (pt.s_dot <= limits.s_dot_max_acc) {
+                    const auto bounds = traj.get_acceleration_bounds(view, pt.s, pt.s_dot);
+                    acceleration.add(where,
+                                     {.value = static_cast<double>(s_ddot),
+                                      .lower = static_cast<double>(bounds.s_ddot_min),
+                                      .upper = static_cast<double>(bounds.s_ddot_max)});
+                }
             };
 
             const auto sides = sides_of_point(p, cursor, i, points.size());
