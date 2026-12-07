@@ -185,6 +185,9 @@ std::ostream& operator<<(std::ostream& os, const finite_comparison& comparison) 
 }
 
 std::ostream& operator<<(std::ostream& os, const at_point& where) {
+    if (where.side) {
+        os << (*where.side == at_point::k_departure ? "departing " : "arriving at ");
+    }
     return os << "integration point " << where.index << " at s=" << static_cast<double>(where.s);
 }
 
@@ -196,6 +199,10 @@ std::ostream& operator<<(std::ostream& os, const across_step& where) {
 std::ostream& operator<<(std::ostream& os, const at_point_joint& where) {
     return os << "joint " << where.joint << (where.side == at_point_joint::k_departure ? " departing" : " arriving at")
               << " integration point " << where.index << " at s=" << static_cast<double>(where.s);
+}
+
+std::ostream& operator<<(std::ostream& os, const at_sample& where) {
+    return os << "sample at t=" << where.t.count();
 }
 
 std::ostream& operator<<(std::ostream& os, const at_sample_joint& where) {

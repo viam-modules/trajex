@@ -53,30 +53,23 @@ func tcpBoundInputs(t *testing.T) *trajex.TensorMap {
 	return in
 }
 
-// peakTCPSpeed estimates the fastest the end of the chain moved, from the
-// straight-line distance between its positions at consecutive samples. The
-// end actually travels along a curve between samples, and a straight line is
-// never longer than the curve it cuts across, so the estimate can fall short
-// of the true peak but can never exceed it. That makes it a sound check that
-// a cap was respected, though not on its own a check that the cap was reached.
+// peakTCPSpeed returns the fastest the end of the chain moved at any sample,
+// from each sample's configuration and joint velocities.
 func peakTCPSpeed(t *testing.T, chain *kinematics.Chain, out *trajex.TensorMap) float64 {
 	t.Helper()
-	_, times, ok, err := out.ViewFloat64s(totg.KeySampleTimesSec)
-	test.That(t, err, test.ShouldBeNil)
-	test.That(t, ok, test.ShouldBeTrue)
 	_, configurations, ok, err := out.ViewFloat64s(totg.KeyConfigurationsRads)
 	test.That(t, err, test.ShouldBeNil)
 	test.That(t, ok, test.ShouldBeTrue)
+	_, velocities, ok, err := out.ViewFloat64s(totg.KeyVelocitiesRadsPerSec)
+	test.That(t, err, test.ShouldBeNil)
+	test.That(t, ok, test.ShouldBeTrue)
+	test.That(t, len(velocities), test.ShouldEqual, len(configurations))
 
 	peak := 0.0
-	previous, err := chain.EndPosition(configurations[0:2])
-	test.That(t, err, test.ShouldBeNil)
-	for i := 1; i < len(times); i++ {
-		current, err := chain.EndPosition(configurations[2*i : 2*i+2])
+	for i := 0; i+2 <= len(configurations); i += 2 {
+		speed, err := chain.EndLinearSpeed(configurations[i:i+2], velocities[i:i+2])
 		test.That(t, err, test.ShouldBeNil)
-		distance := math.Hypot(math.Hypot(current[0]-previous[0], current[1]-previous[1]), current[2]-previous[2])
-		peak = math.Max(peak, distance/(times[i]-times[i-1]))
-		previous = current
+		peak = math.Max(peak, speed)
 	}
 	return peak
 }

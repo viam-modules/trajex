@@ -2368,6 +2368,29 @@ trajectory::acceleration_bounds trajectory::get_acceleration_bounds(const path::
     return compute_acceleration_bounds(tangent, curvature, s_dot, options_.max_acceleration, options_.epsilon);
 }
 
+trajectory::velocity_limits trajectory::get_velocity_limits(const path::segment::view& segment, arc_length s) const {
+    return get_velocity_limits_detail(segment, s).limits;
+}
+
+trajectory::velocity_limit_components trajectory::get_velocity_limit_components(const path::segment::view& segment, arc_length s) const {
+    return get_velocity_limits_detail(segment, s).components;
+}
+
+trajectory::velocity_limits_detail trajectory::get_velocity_limits_detail(const path::segment::view& segment, arc_length s) const {
+    // Only the TCP limit needs the configuration, so it is not computed without one.
+    const auto tangent = segment.tangent(s);
+    const auto curvature = segment.curvature(s);
+    const auto curves = options_.tcp.has_value() ? compute_limit_curves(segment.configuration(s), tangent, curvature, options_)
+                                                 : compute_joint_limit_curves(tangent, curvature, options_);
+    return {{curves.s_dot_max_acc, curves.s_dot_max_vel}, {curves.joint, curves.tcp}};
+}
+
+trajectory::acceleration_bounds trajectory::get_acceleration_bounds(const path::segment::view& segment,
+                                                                    arc_length s,
+                                                                    arc_velocity s_dot) const {
+    return compute_acceleration_bounds(segment.tangent(s), segment.curvature(s), s_dot, options_.max_acceleration, options_.epsilon);
+}
+
 trajectory::cursor trajectory::create_cursor() const {
     return cursor{this};
 }

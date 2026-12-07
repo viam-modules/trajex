@@ -2,7 +2,9 @@
 // Extracted from test.cpp lines 1563-1753
 
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <stdexcept>
 
 #include <viam/trajex/totg/path.hpp>
 #include <viam/trajex/totg/test/test_utils.hpp>
@@ -228,6 +230,100 @@ BOOST_AUTO_TEST_CASE(trajectory_dof_matches_path_dof) {
 
     BOOST_CHECK_EQUAL(traj.dof(), expected_dof);
     BOOST_CHECK_EQUAL(traj.path().dof(), traj.dof());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(trajectory_limit_query_tests)
+
+namespace {
+
+// A right-angle corner blended with an arc, so the path runs line, arc, line.
+trajectory create_blended_corner_trajectory() {
+    const xmatrix<> waypoints = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}};
+    path p = path::create(waypoints, path::options{}.set_max_blend_deviation(0.1));
+    const trajectory::options options{.max_velocity = xvector<>{1.0, 1.0}, .max_acceleration = xvector<>{1.0, 1.0}};
+    return trajectory::create(std::move(p), options);
+}
+
+path::segment::view find_arc(const path& p) {
+    for (const auto& segment : p) {
+        if (segment.is<path::segment::circular>()) {
+            return segment;
+        }
+    }
+    throw std::logic_error{"path has no arc"};
+}
+
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(segment_and_cursor_queries_agree_inside_a_segment) {
+    using viam::trajex::arc_length;
+    using viam::trajex::arc_velocity;
+
+    const auto traj = create_blended_corner_trajectory();
+    const auto arc = find_arc(traj.path());
+    const auto s = arc_length{0.5 * (static_cast<double>(arc.start()) + static_cast<double>(arc.end()))};
+    const auto cursor = traj.path().create_cursor(s);
+
+    const auto from_cursor = traj.get_velocity_limits_detail(cursor);
+    const auto from_segment = traj.get_velocity_limits_detail(arc, s);
+    BOOST_TEST(static_cast<double>(from_segment.limits.s_dot_max_acc) == static_cast<double>(from_cursor.limits.s_dot_max_acc));
+    BOOST_TEST(static_cast<double>(from_segment.limits.s_dot_max_vel) == static_cast<double>(from_cursor.limits.s_dot_max_vel));
+    BOOST_TEST(static_cast<double>(from_segment.components.joint) == static_cast<double>(from_cursor.components.joint));
+    BOOST_TEST(static_cast<double>(traj.get_velocity_limits(arc, s).s_dot_max_acc) ==
+               static_cast<double>(from_cursor.limits.s_dot_max_acc));
+    BOOST_TEST(static_cast<double>(traj.get_velocity_limit_components(arc, s).joint) == static_cast<double>(from_cursor.components.joint));
+
+    const auto s_dot = arc_velocity{0.5 * static_cast<double>(from_cursor.limits.s_dot_max_acc)};
+    const auto bounds_from_cursor = traj.get_acceleration_bounds(cursor, s_dot);
+    const auto bounds_from_segment = traj.get_acceleration_bounds(arc, s, s_dot);
+    BOOST_TEST(static_cast<double>(bounds_from_segment.s_ddot_min) == static_cast<double>(bounds_from_cursor.s_ddot_min));
+    BOOST_TEST(static_cast<double>(bounds_from_segment.s_ddot_max) == static_cast<double>(bounds_from_cursor.s_ddot_max));
+}
+
+BOOST_AUTO_TEST_CASE(segment_queries_see_either_side_of_a_boundary) {
+    const auto traj = create_blended_corner_trajectory();
+    const auto arc = find_arc(traj.path());
+    const auto boundary = arc.start();
+
+    // A cursor on the boundary resolves to the arc it is about to enter.
+    const auto cursor = traj.path().create_cursor(boundary);
+    BOOST_TEST(static_cast<double>(traj.get_velocity_limits(cursor).s_dot_max_acc) ==
+               static_cast<double>(traj.get_velocity_limits(arc, boundary).s_dot_max_acc));
+
+    // The line arriving at the boundary has no curvature, so its acceleration limit curve is infinite.
+    auto incoming = traj.path().begin();
+    while ((*std::next(incoming)).start() != boundary) {
+        ++incoming;
+    }
+    BOOST_TEST(std::isinf(static_cast<double>(traj.get_velocity_limits(*incoming, boundary).s_dot_max_acc)));
+    BOOST_TEST(std::isfinite(static_cast<double>(traj.get_velocity_limits(arc, boundary).s_dot_max_acc)));
+}
+
+BOOST_AUTO_TEST_CASE(segment_queries_reject_arc_lengths_outside_the_segment) {
+    using viam::trajex::arc_length;
+    using viam::trajex::arc_velocity;
+
+    const auto traj = create_blended_corner_trajectory();
+    const auto arc = find_arc(traj.path());
+    const auto past_end = arc_length{static_cast<double>(arc.end()) + 0.01};
+
+    BOOST_CHECK_THROW(static_cast<void>(traj.get_velocity_limits(arc, past_end)), std::out_of_range);
+    BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds(arc, past_end, arc_velocity{0.1})), std::out_of_range);
+}
+
+BOOST_AUTO_TEST_CASE(segment_bounds_reject_a_velocity_above_the_acceleration_curve) {
+    using viam::trajex::arc_length;
+    using viam::trajex::arc_velocity;
+
+    const auto traj = create_blended_corner_trajectory();
+    const auto arc = find_arc(traj.path());
+    const auto s = arc_length{0.5 * (static_cast<double>(arc.start()) + static_cast<double>(arc.end()))};
+    const auto above = arc_velocity{2.0 * static_cast<double>(traj.get_velocity_limits(arc, s).s_dot_max_acc)};
+
+    BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds(arc, s, above)), std::runtime_error);
+    BOOST_CHECK_THROW(static_cast<void>(traj.get_acceleration_bounds(traj.path().create_cursor(s), above)), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

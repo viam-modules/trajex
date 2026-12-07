@@ -82,6 +82,8 @@ BOOST_AUTO_TEST_CASE(zero_vel_limit_stationary_joint_succeeds) {
                            xvector<>{1.0, 1.0, 0.0},
                            xvector<>{10.0, 10.0, 10.0},
                            {
+                               .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                          .required = {{.percent = 1.23, .violations = 9}}},
                                .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                              .required = {{.percent = 0.501, .violations = 18}}},
                                .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -105,6 +107,8 @@ BOOST_AUTO_TEST_CASE(zero_accel_limit_stationary_joint_succeeds) {
                            xvector<>{10.0, 10.0, 10.0},
                            xvector<>{10.0, 10.0, 0.0},
                            {
+                               .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                          .required = {{.percent = 102, .violations = 119}}},
                                .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                              .required = {{.percent = 0.838, .violations = 33}}},
                                .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
@@ -128,6 +132,8 @@ BOOST_AUTO_TEST_CASE(zero_vel_and_accel_limit_stationary_joint_succeeds) {
                            xvector<>{1.0, 1.0, 0.0},
                            xvector<>{10.0, 10.0, 0.0},
                            {
+                               .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
+                                                                          .required = {{.percent = 1.23, .violations = 9}}},
                                .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                                              .required = {{.percent = 0.501, .violations = 18}}},
                                .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
