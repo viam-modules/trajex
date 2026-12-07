@@ -819,6 +819,12 @@ trajectory_test_fixture& trajectory_test_fixture::set_max_blend_deviation(double
     return *this;
 }
 
+trajectory_test_fixture& trajectory_test_fixture::set_tcp_limit(kinematics::chain chain, double max_linear_speed) {
+    traj_opts.tcp = trajectory::tcp_limits::from(chain, max_linear_speed);
+    tcp_chain_ = std::move(chain);
+    return *this;
+}
+
 trajectory_test_fixture& trajectory_test_fixture::expect_duration(trajectory::seconds duration, std::optional<double> tolerance_percent) {
     expected_duration_ = expected_duration{duration, tolerance_percent};
     return *this;
@@ -1073,7 +1079,8 @@ trajectory trajectory_test_fixture::create_and_validate() {
     validate_trajectory_invariants(traj, validation);
 
     if (validate_joint_kinematics_) {
-        validate_joint_kinematics(traj, traj_opts.max_velocity, traj_opts.max_acceleration, validation);
+        validate_joint_kinematics(
+            traj, traj_opts.max_velocity, traj_opts.max_acceleration, validation, tcp_chain_ ? &*tcp_chain_ : nullptr);
     }
 
     // Write JSON if enabled, after all validation so failure-only mode can check results.

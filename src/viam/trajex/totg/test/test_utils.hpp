@@ -197,6 +197,9 @@ struct trajectory_test_fixture {
     size_t dof_;
     xmatrix<> waypoints_;
 
+    // The chain a TCP limit was built from, which validation needs to compute the TCP speed.
+    std::optional<kinematics::chain> tcp_chain_;
+
     // Trajectory-wide expectations (optional)
     struct expected_duration {
         trajectory::seconds duration;
@@ -242,6 +245,9 @@ struct trajectory_test_fixture {
     trajectory_test_fixture& set_max_acceleration(const xvector<>& max_acc);
 
     trajectory_test_fixture& set_max_blend_deviation(double max_dev);
+
+    // Caps the speed of the chain's last frame. Validation checks the trajectory against the cap with the same chain.
+    trajectory_test_fixture& set_tcp_limit(kinematics::chain chain, double max_linear_speed);
 
     trajectory_test_fixture& expect_duration(trajectory::seconds duration, std::optional<double> tolerance_percent = std::nullopt);
 
