@@ -36,10 +36,11 @@ import (
 //
 // The chain takes the model's positions as they are, so every input of the
 // model has to be a joint on the path to its output frame, in order. A model
-// that takes a position for a joint off the path, such as a gripper's finger
-// or another part of a machine, is an error. A caller holding such a model
-// cuts a chain out of it with Model.ChainFrom and uses JointsFromChain, which
-// says where each position comes from instead.
+// that takes a position for a joint off the path, such as a gripper's finger,
+// is an error, and so is a model built over a frame system of parts, which
+// carries each part as one frame taking the part's positions whole. The chain
+// of a machine comes from FrameSystem.ChainFrom, and JointsFromChain takes it
+// and says where each position comes from.
 func JointsFromModel(m referenceframe.Model, tcp spatialmath.Pose) ([]kinematics.Joint, error) {
 	if m == nil {
 		return nil, errors.New("trajex/rdk: model is nil")
@@ -65,14 +66,15 @@ func JointsFromModel(m referenceframe.Model, tcp spatialmath.Pose) ([]kinematics
 }
 
 // JointsFromChain describes a chain of RDK frames, as Model.Chain or
-// Model.ChainFrom returns it, as trajex joints for kinematics.NewChain, ending
-// in a fixed joint that carries tcp past the chain's last frame as
+// FrameSystem.ChainFrom returns it, as trajex joints for kinematics.NewChain,
+// ending in a fixed joint that carries tcp past the chain's last frame as
 // JointsFromModel does.
 //
 // The chain's positions are its moving joints in order, and the second result
-// says for each of them which input of the model feeds it, so a caller holding
-// a chain cut out of a larger model, an arm on a gantry seen from its mount,
-// gathers a waypoint's positions from the model's inputs through it.
+// says for each of them which input feeds it, an index into the model's inputs
+// for Model.Chain and into the vector the schema lays out for
+// FrameSystem.ChainFrom, so a caller holding the chain of an arm on a gantry
+// seen from its mount gathers a waypoint's positions through it.
 //
 // A joint that follows another joint, and a frame that moves but is neither a
 // revolute nor a prismatic joint, are errors, since trajex cannot drive them.
@@ -83,6 +85,17 @@ func JointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([
 	}
 	return joints, inputs, nil
 }
+
+// RDK keeps its joint frame types unexported and gives each its axis through
+// one method, so these are what we assert to tell a joint's kind.
+type (
+	revolute interface {
+		RotationAxis() r3.Vector
+	}
+	prismatic interface {
+		TranslationAxis() r3.Vector
+	}
+)
 
 func jointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([]kinematics.Joint, []int, error) {
 	if tcp == nil {
@@ -115,9 +128,9 @@ func jointsFromChain(chain []referenceframe.ChainFrame, tcp spatialmath.Pose) ([
 			return nil, nil, errors.Errorf("joint %q follows another joint, which trajex cannot express", name)
 		}
 		switch f := cf.Frame.(type) {
-		case referenceframe.RevoluteFrame:
+		case revolute:
 			moving(kinematics.RotationalJoint, f.RotationAxis())
-		case referenceframe.PrismaticFrame:
+		case prismatic:
 			moving(kinematics.TranslationalJoint, f.TranslationAxis())
 		default:
 			return nil, nil, errors.Errorf(

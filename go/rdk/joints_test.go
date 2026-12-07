@@ -220,45 +220,61 @@ func TestJointsFromModelRefusesAFrameTrajexCannotExpress(t *testing.T) {
 	test.That(t, err.Error(), test.ShouldContainSubstring, `model "free": frame "free" takes 7 positions`)
 }
 
-// A caller holding a machine's frame system builds a model over it with RDK and
-// hands that in. The frame system is a gantry on the floor, a mount rotated and
-// tilted on its carriage, and an arm on the mount, and the chain has to put the
-// arm's end where RDK's frame system puts it for the same positions, which run
-// from the part nearest world outward as the model's inputs do.
-func TestJointsFromModelOverFrameSystemPartsMatchesRDK(t *testing.T) {
+// A model built over a frame system of parts carries each part as one frame
+// taking the part's positions whole, so JointsFromModel cannot read its joints.
+// The chain of a machine comes from the frame system instead.
+func TestJointsFromModelRefusesAModelOverParts(t *testing.T) {
 	gantry := loadModel(t, "referenceframe/testfiles/example_gantry.json", "gantry")
 	arm := loadModel(t, "components/arm/kinematics/ur5e.json", "arm")
-	mountPose := spatialmath.NewPose(r3.Vector{X: 120, Y: -40, Z: 25}, &spatialmath.EulerAngles{Roll: 0.4, Pitch: -0.2, Yaw: 2.1})
-	armPose := spatialmath.NewPose(r3.Vector{X: 0, Y: 15, Z: 60}, &spatialmath.OrientationVectorDegrees{OX: 0.3, OY: -0.5, OZ: 0.8, Theta: 35})
 	parts := []*referenceframe.FrameSystemPart{
 		{FrameConfig: referenceframe.NewLinkInFrame(referenceframe.World, spatialmath.NewZeroPose(), "gantry", nil), ModelFrame: gantry},
-		{FrameConfig: referenceframe.NewLinkInFrame("gantry", mountPose, "mount", nil)},
-		{FrameConfig: referenceframe.NewLinkInFrame("mount", armPose, "arm", nil), ModelFrame: arm},
+		{FrameConfig: referenceframe.NewLinkInFrame("gantry", spatialmath.NewZeroPose(), "arm", nil), ModelFrame: arm},
 	}
 	fs, err := referenceframe.NewFrameSystem("machine", parts, nil)
 	test.That(t, err, test.ShouldBeNil)
 	machine, err := referenceframe.NewModel("machine", fs, "arm")
 	test.That(t, err, test.ShouldBeNil)
-	test.That(t, len(machine.DoF()), test.ShouldEqual, len(gantry.DoF())+len(arm.DoF()))
-	chain := chainFromModel(t, machine, spatialmath.NewZeroPose())
-
-	rng := rand.New(rand.NewSource(5))
-	for range 50 {
-		q := randomPositions(machine, rng)
-		inputs := referenceframe.NewLinearInputs()
-		inputs.Put("gantry", q[:len(gantry.DoF())])
-		inputs.Put("arm", q[len(gantry.DoF()):])
-		want, err := fs.Transform(inputs, referenceframe.NewPoseInFrame("arm", spatialmath.NewZeroPose()), referenceframe.World)
-		test.That(t, err, test.ShouldBeNil)
-		endMatches(t, chain, q, want.(*referenceframe.PoseInFrame).Pose().Point())
-	}
+	_, err = rdk.JointsFromModel(machine, spatialmath.NewZeroPose())
+	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, err.Error(), test.ShouldContainSubstring, "is neither a revolute nor a prismatic joint")
 }
 
-// RDK lets a part hang from a frame inside another part's model, named
-// part:frame once the model is flattened into the frame system. The probe
-// here hangs from the tool link past the arm's output frame, and a model
-// whose output is the probe follows the arm's model out to that link.
-func TestJointsFromModelFollowsAPartHungInsideAModel(t *testing.T) {
+// randomInputs draws positions for the named parts, which is every part of the
+// frame system that takes any, so a chain that leaves one out is seen to.
+func randomInputs(fs *referenceframe.FrameSystem, rng *rand.Rand, parts ...string) *referenceframe.LinearInputs {
+	li := referenceframe.NewLinearInputs()
+	for _, name := range parts {
+		li.Put(name, referenceframe.RandomFrameInputs(fs.Frame(name), rng))
+	}
+	return li
+}
+
+// positionsThrough gathers the chain's positions out of the vector the schema
+// lays out, as a caller does at each waypoint.
+func positionsThrough(t *testing.T, schema *referenceframe.LinearInputsSchema, li *referenceframe.LinearInputs, inputs []int) []float64 {
+	t.Helper()
+	lin, err := schema.GetLinearInputs(li.ToFrameSystemInputs())
+	test.That(t, err, test.ShouldBeNil)
+	vector := lin.GetLinearizedInputs()
+	positions := make([]float64, len(inputs))
+	for i, src := range inputs {
+		positions[i] = vector[src]
+	}
+	return positions
+}
+
+// endOf is where RDK's frame system puts tip relative to base.
+func endOf(t *testing.T, fs *referenceframe.FrameSystem, li *referenceframe.LinearInputs, tip, base string) r3.Vector {
+	t.Helper()
+	want, err := fs.Transform(li, referenceframe.NewPoseInFrame(tip, spatialmath.NewZeroPose()), base)
+	test.That(t, err, test.ShouldBeNil)
+	return want.(*referenceframe.PoseInFrame).Pose().Point()
+}
+
+// RDK lets a part hang from a frame inside another part, named part:frame in
+// the frame system. The probe here hangs from the tool link past the arm's
+// output frame, and the chain to it follows the arm's frames out to that link.
+func TestJointsFromChainFollowsAPartHungInsideAPart(t *testing.T) {
 	arm, err := referenceframe.UnmarshalModelJSON([]byte(orderSensitiveModel), "arm")
 	test.That(t, err, test.ShouldBeNil)
 	probePose := spatialmath.NewPose(r3.Vector{X: 5, Y: -8, Z: 30}, &spatialmath.EulerAngles{Roll: 0.2, Yaw: 1.3})
@@ -268,62 +284,26 @@ func TestJointsFromModelFollowsAPartHungInsideAModel(t *testing.T) {
 	}
 	fs, err := referenceframe.NewFrameSystem("machine", parts, nil)
 	test.That(t, err, test.ShouldBeNil)
-	machine, err := referenceframe.NewModel("machine", fs, "probe")
+	chain, schema, err := fs.ChainFrom(referenceframe.World, "probe")
 	test.That(t, err, test.ShouldBeNil)
-	chain := chainFromModel(t, machine, spatialmath.NewZeroPose())
+	test.That(t, schema.FrameNamesInOrder(), test.ShouldResemble, []string{"arm"})
+	joints, inputs, err := rdk.JointsFromChain(chain, spatialmath.NewZeroPose())
+	test.That(t, err, test.ShouldBeNil)
+	test.That(t, len(inputs), test.ShouldEqual, len(arm.DoF()))
+	c := newChain(t, joints)
 
 	rng := rand.New(rand.NewSource(7))
 	for range 50 {
-		q := randomPositions(arm, rng)
-		inputs := referenceframe.NewLinearInputs()
-		inputs.Put("arm", q)
-		want, err := fs.Transform(inputs, referenceframe.NewPoseInFrame("probe", spatialmath.NewZeroPose()), referenceframe.World)
-		test.That(t, err, test.ShouldBeNil)
-		endMatches(t, chain, q, want.(*referenceframe.PoseInFrame).Pose().Point())
+		li := randomInputs(fs, rng, "arm")
+		endMatches(t, c, positionsThrough(t, schema, li, inputs), endOf(t, fs, li, "probe", referenceframe.World))
 	}
-}
-
-// A part off the path to the output frame still takes positions in a model
-// built over the whole frame system, so such a model is refused like a
-// gripper with a finger. A caller builds the frame system from the parts on
-// the path instead.
-func TestJointsFromModelRefusesAPartOffThePath(t *testing.T) {
-	arm := loadModel(t, "components/arm/kinematics/ur5e.json", "arm")
-	other := loadModel(t, "components/arm/kinematics/xarm6.json", "other")
-	parts := []*referenceframe.FrameSystemPart{
-		{FrameConfig: referenceframe.NewLinkInFrame(referenceframe.World, spatialmath.NewZeroPose(), "arm", nil), ModelFrame: arm},
-		{FrameConfig: referenceframe.NewLinkInFrame(referenceframe.World, spatialmath.NewPoseFromPoint(r3.Vector{X: 1000}), "other", nil), ModelFrame: other},
-	}
-	fs, err := referenceframe.NewFrameSystem("machine", parts, nil)
-	test.That(t, err, test.ShouldBeNil)
-	machine, err := referenceframe.NewModel("machine", fs, "arm")
-	test.That(t, err, test.ShouldBeNil)
-	_, err = rdk.JointsFromModel(machine, spatialmath.NewZeroPose())
-	test.That(t, err, test.ShouldNotBeNil)
-	test.That(t, err.Error(), test.ShouldContainSubstring, `model "machine" takes 12 positions`)
-}
-
-// linearInputsOf keys a machine model's flat positions by the parts of the
-// frame system it was built over, in the model's own order, which is what the
-// frame system takes.
-func linearInputsOf(t *testing.T, fs *referenceframe.FrameSystem, machine referenceframe.Model, q []float64) *referenceframe.LinearInputs {
-	t.Helper()
-	li := referenceframe.NewLinearInputs()
-	next := 0
-	for _, name := range machine.(*referenceframe.SimpleModel).MoveableFrameNames() {
-		n := len(fs.Frame(name).DoF())
-		li.Put(name, q[next:next+n])
-		next += n
-	}
-	test.That(t, next, test.ShouldEqual, len(q))
-	return li
 }
 
 // A chain cut out of the machine between two frames of the caller's choosing,
 // here the arm seen from its mount, takes only the arm's positions, and the
-// inputs JointsFromChain reports say where to gather them from. The composed
-// end has to land where RDK's frame system puts the arm relative to the mount,
-// whatever the gantry and the other arm are doing.
+// inputs JointsFromChain reports say where in the schema's vector to gather
+// them. The composed end has to land where RDK's frame system puts the arm
+// relative to the mount, whatever the gantry and the other arm are doing.
 func TestJointsFromChainBetweenTwoFrames(t *testing.T) {
 	gantry := loadModel(t, "referenceframe/testfiles/example_gantry.json", "gantry")
 	arm := loadModel(t, "components/arm/kinematics/ur5e.json", "arm")
@@ -337,38 +317,27 @@ func TestJointsFromChainBetweenTwoFrames(t *testing.T) {
 	}
 	fs, err := referenceframe.NewFrameSystem("machine", parts, nil)
 	test.That(t, err, test.ShouldBeNil)
-	machine, err := referenceframe.NewModel("machine", fs, "arm")
-	test.That(t, err, test.ShouldBeNil)
-
-	// the whole machine cannot be a chain, the other arm takes positions too
-	_, err = rdk.JointsFromModel(machine, spatialmath.NewZeroPose())
-	test.That(t, err, test.ShouldNotBeNil)
-	test.That(t, err.Error(), test.ShouldContainSubstring, "would drive the wrong joints")
 
 	for _, base := range []string{"mount", "gantry", referenceframe.World} {
 		t.Run(base, func(t *testing.T) {
-			chain, err := machine.ChainFrom(base, "")
+			chain, schema, err := fs.ChainFrom(base, "arm")
 			test.That(t, err, test.ShouldBeNil)
 			joints, inputs, err := rdk.JointsFromChain(chain, spatialmath.NewZeroPose())
 			test.That(t, err, test.ShouldBeNil)
 			c := newChain(t, joints)
 			// a base at the gantry means the gantry's output frame, past its joint
 			if base == referenceframe.World {
+				test.That(t, schema.FrameNamesInOrder(), test.ShouldResemble, []string{"gantry", "arm"})
 				test.That(t, len(inputs), test.ShouldEqual, len(gantry.DoF())+len(arm.DoF()))
 			} else {
+				test.That(t, schema.FrameNamesInOrder(), test.ShouldResemble, []string{"arm"})
 				test.That(t, len(inputs), test.ShouldEqual, len(arm.DoF()))
 			}
 
 			rng := rand.New(rand.NewSource(9))
 			for range 50 {
-				q := randomPositions(machine, rng)
-				positions := make([]float64, len(inputs))
-				for i, src := range inputs {
-					positions[i] = q[src]
-				}
-				want, err := fs.Transform(linearInputsOf(t, fs, machine, q), referenceframe.NewPoseInFrame("arm", spatialmath.NewZeroPose()), base)
-				test.That(t, err, test.ShouldBeNil)
-				endMatches(t, c, positions, want.(*referenceframe.PoseInFrame).Pose().Point())
+				li := randomInputs(fs, rng, "gantry", "arm", "other")
+				endMatches(t, c, positionsThrough(t, schema, li, inputs), endOf(t, fs, li, "arm", base))
 			}
 		})
 	}
