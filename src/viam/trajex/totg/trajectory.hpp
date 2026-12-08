@@ -37,6 +37,10 @@ namespace trajectory_details {
 /// Ranges use `advance` so they can refill storage they already own, where `next` must build a
 /// new sample per call.
 ///
+/// A sampler may also provide `sample(const Cursor&, Sample&)` to fill the sample itself, for
+/// instance to report it on a clock other than the trajectory's. Ranges call it in place of the
+/// cursor's own filling `sample` when it is present.
+///
 template <typename S, typename Cursor, typename Sample>
 concept sampler = requires(S s, Cursor& c) {
     { s.advance(c) } -> std::same_as<bool>;
@@ -989,10 +993,15 @@ trajectory::sampled<S>::iterator::iterator(cursor cursor, S* sampler) : cursor_{
 
 template <typename S>
 void trajectory::sampled<S>::iterator::fill_or_disengage_() {
-    if (sampler_->advance(cursor_)) {
-        cursor_.sample(*current_);
-    } else {
+    if (!sampler_->advance(cursor_)) {
         current_.reset();
+        return;
+    }
+
+    if constexpr (requires { sampler_->sample(std::as_const(cursor_), *current_); }) {
+        sampler_->sample(std::as_const(cursor_), *current_);
+    } else {
+        cursor_.sample(*current_);
     }
 }
 

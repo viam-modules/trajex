@@ -54,15 +54,28 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     /// transitions by skipping past the seam (which the previous sampler already emitted
     /// as its terminal sample).
     ///
+    /// When `speed` is given, the trajectory is traversed uniformly slower than time-optimal,
+    /// on a wall clock that ticks at exactly `1 / frequency`. Rather than adjusting the
+    /// sample spacing to fit the span, the span is stretched to a whole number of ticks, so the
+    /// effective speed is at most `speed` and both endpoints are still sampled exactly. Samples
+    /// then report wall-clock time, and velocity and acceleration scaled by the effective speed
+    /// and its square. A uniform slowdown preserves every joint velocity, joint acceleration,
+    /// and TCP speed limit the trajectory satisfied. Passing `speed = 1` yields tick-exact
+    /// sampling at full speed, stretched by at most one tick.
+    ///
     /// @param traj Trajectory to sample
-    /// @param frequency Target sample rate, subject to per-trajectory quantization
+    /// @param frequency Target sample rate, subject to per-trajectory quantization, or the exact
+    ///        wall-clock rate when `speed` is given
     /// @param start Time at which the first sample lands. Defaults to zero.
+    /// @param speed Fraction of time-optimal speed, in (0, 1]. Defaults to unscaled sampling.
     /// @return uniform_sampler covering [start, traj.duration()]
-    /// @throws std::invalid_argument if `start` is negative or is not strictly less than the trajectory's duration
+    /// @throws std::invalid_argument if `start` is negative or is not strictly less than the trajectory's duration,
+    ///         or if `speed` is not in (0, 1]
     ///
     static uniform_sampler quantized_for_trajectory(const trajectory& traj,
                                                     types::hertz frequency,
-                                                    trajectory::seconds start = trajectory::seconds{0.0});
+                                                    trajectory::seconds start = trajectory::seconds{0.0},
+                                                    std::optional<double> speed = std::nullopt);
 
     ///
     /// Calculates adjusted timestep for quantized sampling.
@@ -92,7 +105,8 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     /// Advances the cursor to the next sample time.
     ///
     /// Positions the cursor without producing a sample, leaving the caller to decide whether
-    /// to build one and where to put it.
+    /// to build one and where to put it. Build it with this sampler's `sample()`, not the
+    /// cursor's: only the former applies a time scaling.
     ///
     /// @param cursor Cursor to advance
     /// @return True if the cursor was advanced, false if the trajectory is exhausted
@@ -100,11 +114,24 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     bool advance(trajectory::cursor& cursor);
 
     ///
+    /// Samples the trajectory at the position of the most recent `advance()`.
+    ///
+    /// Without a time scaling this is exactly the cursor's filling `sample()`. With one, the
+    /// time is replaced by the wall-clock time of the tick and the velocity and acceleration
+    /// are scaled to match.
+    ///
+    /// @param cursor Cursor most recently positioned by `advance()`
+    /// @param into Destination sample, overwritten entirely
+    /// @throws std::logic_error if `advance()` has not been called
+    ///
+    void sample(const trajectory::cursor& cursor, struct trajectory::sample& into) const;
+
+    ///
     /// Gets next sample, advancing cursor by dt.
     ///
-    /// Equivalent to `advance()` followed by `cursor.sample()`. Allocates a sample per call;
-    /// callers sampling in a loop should prefer `advance()` with the cursor's filling
-    /// `sample()` overload and reuse one destination.
+    /// Equivalent to `advance()` followed by `sample()`. Allocates a sample per call;
+    /// callers sampling in a loop should prefer `advance()` with the filling `sample()` and
+    /// reuse one destination.
     ///
     /// @param cursor Cursor to sample and advance
     /// @return Sample at current cursor time, or nullopt if past trajectory end
@@ -119,9 +146,19 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     std::size_t remaining() const noexcept;
 
    private:
+    // A uniform slowdown applied on a wall clock ticking at `frequency`. The speed is the
+    // effective one after stretching the span to whole ticks, and `start` is the wall-clock
+    // time of the first sample.
+    struct time_scaling {
+        double speed;
+        double frequency;
+        trajectory::seconds start;
+    };
+
     std::size_t num_samples_;
     std::size_t next_sample_ = 0;
     trajectory::seconds start_;
+    std::optional<time_scaling> scaling_;
 };
 
 // Verify that uniform_sampler satisfies the sampler concepts. It knows its sample count from
