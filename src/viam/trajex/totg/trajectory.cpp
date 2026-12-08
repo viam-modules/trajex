@@ -2410,6 +2410,10 @@ trajectory::seconds trajectory::cursor::time() const noexcept {
     return time_;
 }
 
+trajectory::seconds trajectory::cursor::duration() const noexcept {
+    return traj_->duration();
+}
+
 struct trajectory::sample trajectory::cursor::sample() const {
     struct sample out;
     sample(out);

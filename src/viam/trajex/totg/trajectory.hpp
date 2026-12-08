@@ -27,6 +27,30 @@ namespace viam::trajex::totg {
 namespace trajectory_details {
 
 ///
+/// Concept for a cursor that samplers and sample ranges can drive.
+///
+/// A cursor is a position on some clock running from zero to `duration()`. `seek` moves it, and
+/// `sample` reports the trajectory at that position on the cursor's own clock: the sample's time,
+/// velocity and acceleration are all with respect to that clock. Seeking past `duration()`
+/// leaves the cursor equal to `std::default_sentinel`.
+///
+/// `trajectory::cursor` models this on the trajectory's own clock. Cursors layered on top of
+/// another cursor, such as `time_scaled_cursor`, model it on a different one.
+///
+/// Consumers must only ever seek a cursor forward. A cursor whose clock maps onto its inner one
+/// through state that evolves with time, as a dynamically varying time scale would, cannot seek
+/// backward, so nothing that consumes cursors may depend on it.
+///
+template <typename C, typename Sample>
+concept sampling_cursor = std::copyable<C> && requires(C& c, const C& cc, Sample& into, std::chrono::duration<double> t) {
+    { cc.time() } -> std::same_as<std::chrono::duration<double>>;
+    { cc.duration() } -> std::same_as<std::chrono::duration<double>>;
+    c.seek(t);
+    cc.sample(into);
+    { cc == std::default_sentinel } -> std::convertible_to<bool>;
+};
+
+///
 /// Generic sampler strategy concept.
 ///
 /// A sampler decides the next sample time given cursor state.
@@ -36,10 +60,6 @@ namespace trajectory_details {
 /// whether there was one. `next` is built on top of it and produces the sample as a value.
 /// Ranges use `advance` so they can refill storage they already own, where `next` must build a
 /// new sample per call.
-///
-/// A sampler may also provide `sample(const Cursor&, Sample&)` to fill the sample itself, for
-/// instance to report it on a clock other than the trajectory's. Ranges call it in place of the
-/// cursor's own filling `sample` when it is present.
 ///
 template <typename S, typename Cursor, typename Sample>
 concept sampler = requires(S s, Cursor& c) {
@@ -493,6 +513,10 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     /// Compatible with C++20 ranges and legacy algorithms.
     /// Implementation defined after trajectory::cursor.
     ///
+    /// The sampler drives a cursor of type `C`, by default this trajectory's own cursor. Any
+    /// cursor modeling `trajectory_details::sampling_cursor` can be used instead, such as a
+    /// `time_scaled_cursor`, in which case the samples are on that cursor's clock.
+    ///
     /// Example:
     /// @code
     ///   for (auto s : traj.samples(uniform_sampler{seconds{0.01}})) {
@@ -500,7 +524,7 @@ class VIAM_TRAJEX_TOTG_API trajectory {
     ///   }
     /// @endcode
     ///
-    template <typename S>
+    template <typename S, typename C = cursor>
     class sampled;  // Forward declaration, defined after cursor
 
     ///
@@ -728,6 +752,13 @@ class trajectory::cursor {
     seconds time() const noexcept;
 
     ///
+    /// Gets the duration of the trajectory this cursor is traversing.
+    ///
+    /// @return Duration of the trajectory
+    ///
+    seconds duration() const noexcept;
+
+    ///
     /// Samples trajectory at current cursor position.
     ///
     /// Interpolates (s, s_dot, s_ddot) from stored samples, then queries path for exact
@@ -826,13 +857,24 @@ class trajectory::cursor {
 ///
 /// Range over trajectory samples using a sampler strategy.
 ///
-template <typename S>
-class trajectory::sampled : public std::ranges::view_interface<trajectory::sampled<S>> {
+template <typename S, typename C>
+class trajectory::sampled : public std::ranges::view_interface<trajectory::sampled<S, C>> {
    public:
     ///
     /// Iterator over trajectory samples.
     ///
     class iterator;
+
+    ///
+    /// Constructs a range in which `sampler` drives `cursor`.
+    ///
+    /// `trajectory::samples` builds one over the trajectory's own cursor. Construct one directly
+    /// to sample through a different cursor, such as a `time_scaled_cursor`.
+    ///
+    /// @param cursor Cursor to sample through, copied by each iterator
+    /// @param sampler Sampler deciding where the cursor goes
+    ///
+    sampled(C cursor, S sampler);
 
     ///
     /// Gets begin iterator.
@@ -849,18 +891,15 @@ class trajectory::sampled : public std::ranges::view_interface<trajectory::sampl
     std::default_sentinel_t end() const noexcept;
 
    private:
-    friend class trajectory;
-    sampled(cursor cursor, S sampler);
-
-    cursor cursor_;
+    C cursor_;
     S sampler_;
 };
 
 ///
 /// Iterator over trajectory samples.
 ///
-template <typename S>
-class trajectory::sampled<S>::iterator {
+template <typename S, typename C>
+class trajectory::sampled<S, C>::iterator {
    public:
     // NOTE: Potentially, the sampler could describe its iterator tag and we would just
     // forward that here. For now, the only sampler we have has input semantics.
@@ -924,7 +963,7 @@ class trajectory::sampled<S>::iterator {
     /// @return Samples left, including the one `it` refers to
     ///
     friend difference_type operator-(std::default_sentinel_t, const iterator& it) noexcept
-        requires trajectory_details::sized_sampler<S, cursor, struct trajectory::sample>
+        requires trajectory_details::sized_sampler<S, C, struct trajectory::sample>
     {
         if (!it.current_.has_value()) {
             return 0;
@@ -939,21 +978,21 @@ class trajectory::sampled<S>::iterator {
     /// @return Negation of `std::default_sentinel - it`
     ///
     friend difference_type operator-(const iterator& it, std::default_sentinel_t) noexcept
-        requires trajectory_details::sized_sampler<S, cursor, struct trajectory::sample>
+        requires trajectory_details::sized_sampler<S, C, struct trajectory::sample>
     {
         return -(std::default_sentinel - it);
     }
 
    private:
     friend class sampled;
-    iterator(cursor cursor, S* sampler);
+    iterator(C cursor, S* sampler);
 
     // Advances the sampler and refills `current_` in place, or disengages it when the sampler
     // is exhausted. Filling through the engaged optional is what preserves the sample's storage
     // across steps. Assigning a new optional would not.
     void fill_or_disengage_();
 
-    cursor cursor_;
+    C cursor_;
     S* sampler_;
     std::optional<struct trajectory::sample> current_;
 };
@@ -967,16 +1006,16 @@ trajectory::sampled<S> trajectory::samples(S s) const {
 
 // Implementation of trajectory::sampled methods
 
-template <typename S>
-trajectory::sampled<S>::sampled(cursor cursor, S sampler) : cursor_{std::move(cursor)}, sampler_{std::move(sampler)} {}
+template <typename S, typename C>
+trajectory::sampled<S, C>::sampled(C cursor, S sampler) : cursor_{std::move(cursor)}, sampler_{std::move(sampler)} {}
 
-template <typename S>
-typename trajectory::sampled<S>::iterator trajectory::sampled<S>::begin() {
+template <typename S, typename C>
+typename trajectory::sampled<S, C>::iterator trajectory::sampled<S, C>::begin() {
     return iterator{cursor_, &sampler_};  // Copy cursor for independent iteration
 }
 
-template <typename S>
-std::default_sentinel_t trajectory::sampled<S>::end() const noexcept {
+template <typename S, typename C>
+std::default_sentinel_t trajectory::sampled<S, C>::end() const noexcept {
     return std::default_sentinel;
 }
 
@@ -985,56 +1024,51 @@ std::default_sentinel_t trajectory::sampled<S>::end() const noexcept {
 // Engaged once here and refilled in place from then on, disengaged only at exhaustion. This
 // once assigned a fresh optional per step, which cost three allocations per sample for storage
 // the iterator never stopped owning.
-template <typename S>
-trajectory::sampled<S>::iterator::iterator(cursor cursor, S* sampler) : cursor_{std::move(cursor)}, sampler_{sampler} {
+template <typename S, typename C>
+trajectory::sampled<S, C>::iterator::iterator(C cursor, S* sampler) : cursor_{std::move(cursor)}, sampler_{sampler} {
     current_.emplace();
     fill_or_disengage_();
 }
 
-template <typename S>
-void trajectory::sampled<S>::iterator::fill_or_disengage_() {
-    if (!sampler_->advance(cursor_)) {
-        current_.reset();
-        return;
-    }
-
-    if constexpr (requires { sampler_->sample(std::as_const(cursor_), *current_); }) {
-        sampler_->sample(std::as_const(cursor_), *current_);
-    } else {
+template <typename S, typename C>
+void trajectory::sampled<S, C>::iterator::fill_or_disengage_() {
+    if (sampler_->advance(cursor_)) {
         cursor_.sample(*current_);
+    } else {
+        current_.reset();
     }
 }
 
-template <typename S>
-const struct trajectory::sample& trajectory::sampled<S>::iterator::operator*() const noexcept {
+template <typename S, typename C>
+const struct trajectory::sample& trajectory::sampled<S, C>::iterator::operator*() const noexcept {
     return *current_;
 }
 
-template <typename S>
-const struct trajectory::sample* trajectory::sampled<S>::iterator::operator->() const noexcept {
+template <typename S, typename C>
+const struct trajectory::sample* trajectory::sampled<S, C>::iterator::operator->() const noexcept {
     return &*current_;
 }
 
-template <typename S>
-typename trajectory::sampled<S>::iterator& trajectory::sampled<S>::iterator::operator++() {
+template <typename S, typename C>
+typename trajectory::sampled<S, C>::iterator& trajectory::sampled<S, C>::iterator::operator++() {
     fill_or_disengage_();
     return *this;
 }
 
-template <typename S>
-typename trajectory::sampled<S>::iterator trajectory::sampled<S>::iterator::operator++(int) {
+template <typename S, typename C>
+typename trajectory::sampled<S, C>::iterator trajectory::sampled<S, C>::iterator::operator++(int) {
     iterator tmp = *this;
     ++(*this);
     return tmp;
 }
 
-template <typename S>
-bool trajectory::sampled<S>::iterator::operator==(std::default_sentinel_t) const noexcept {
+template <typename S, typename C>
+bool trajectory::sampled<S, C>::iterator::operator==(std::default_sentinel_t) const noexcept {
     return !current_.has_value();
 }
 
-template <typename S>
-bool trajectory::sampled<S>::iterator::operator==(const iterator& other) const noexcept {
+template <typename S, typename C>
+bool trajectory::sampled<S, C>::iterator::operator==(const iterator& other) const noexcept {
     // Two iterators are equal if they're both at end, or both have same time position
     if (!current_.has_value() && !other.current_.has_value()) {
         return true;
@@ -1058,5 +1092,7 @@ bool trajectory::sampled<S>::iterator::operator==(const iterator& other) const n
 constexpr std::default_sentinel_t end(const trajectory::cursor&) noexcept {
     return std::default_sentinel;
 }
+
+static_assert(trajectory_details::sampling_cursor<trajectory::cursor, struct trajectory::sample>);
 
 }  // namespace viam::trajex::totg

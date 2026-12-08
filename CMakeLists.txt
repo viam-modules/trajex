@@ -405,9 +405,11 @@ target_sources(viam-trajex-totg
     FILES
     src/viam/trajex/trajex.hpp
     src/viam/trajex/kinematics/chain.hpp
+    src/viam/trajex/totg/clocked_sampling.hpp
     src/viam/trajex/totg/observers.hpp
     src/viam/trajex/totg/path.hpp
     src/viam/trajex/totg/streaming/session.hpp
+    src/viam/trajex/totg/time_scaled_cursor.hpp
     src/viam/trajex/totg/totg.hpp
     src/viam/trajex/totg/trajectory.hpp
     src/viam/trajex/totg/uniform_sampler.hpp
@@ -847,6 +849,7 @@ if (VIAM_TRAJEX_BUILD_TESTS)
       src/viam/trajex/totg/test/path_cursor.cpp
       src/viam/trajex/totg/test/trajectory.cpp
       src/viam/trajex/totg/test/uniform_sampler.cpp
+      src/viam/trajex/totg/test/clocked_sampling.cpp
       src/viam/trajex/totg/test/integration_end_to_end.cpp
       src/viam/trajex/totg/test/integration_extremal_paths.cpp
       src/viam/trajex/totg/test/integration_velocity_switching_points.cpp
