@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -900,4 +901,263 @@ BOOST_AUTO_TEST_CASE(streaming_session_rejects_a_tcp_cap_without_kinematics) {
     BOOST_TEST(!session);
     BOOST_TEST_REQUIRE(owned_error);
     BOOST_TEST(std::string(owned_error.get()).find("kinematic chain") != std::string::npos);
+}
+
+// ============================================================================
+// Trajectory handle
+// ============================================================================
+
+namespace {
+
+struct trajectory_deleter {
+    void operator()(viam_trajex_totg_trajectory_t* p) const noexcept {
+        viam_trajex_totg_trajectory_destroy(p);
+    }
+};
+using trajectory_owner = std::unique_ptr<viam_trajex_totg_trajectory_t, trajectory_deleter>;
+
+trajectory_owner make_trajectory(const viam_trajex_tensor_map_t* inputs) {
+    const char* raw = nullptr;
+    trajectory_owner trajectory{viam_trajex_totg_trajectory_create(nullptr, inputs, &raw)};
+    const error_string owned_error{raw};
+    BOOST_TEST_REQUIRE(static_cast<bool>(trajectory), (owned_error ? owned_error.get() : "no diagnostic"));
+    return trajectory;
+}
+
+double duration_of(const viam_trajex_totg_trajectory_t* trajectory) {
+    double duration = 0.0;
+    viam_trajex_totg_trajectory_duration_sec(trajectory, &duration);
+    return duration;
+}
+
+map_owner make_sampling_options(double frequency_hz, std::optional<double> target_duration_sec = std::nullopt) {
+    auto options = make_map();
+    BOOST_TEST_REQUIRE(
+        viam_trajex_tensor_map_insert_scalar_f64(options.get(), viam_trajex_totg_key_trajectory_sampling_freq_hz, frequency_hz) == 0);
+    if (target_duration_sec) {
+        BOOST_TEST_REQUIRE(
+            viam_trajex_tensor_map_insert_scalar_f64(options.get(), viam_trajex_totg_key_target_duration_sec, *target_duration_sec) == 0);
+    }
+    return options;
+}
+
+totg_result sample_trajectory(const viam_trajex_totg_trajectory_t* trajectory,
+                              const viam_trajex_tensor_map_t* options,
+                              viam_trajex_tensor_map_t* outputs) {
+    const char* raw = nullptr;
+    const int status = viam_trajex_totg_trajectory_sample(trajectory, options, outputs, &raw);
+    return {status, error_string{raw}};
+}
+
+// A second, shorter 2-DOF motion, for tests that synchronize two trajectories.
+void replace_with_short_waypoints(viam_trajex_tensor_map_t* inputs) {
+    // clang-format off
+    const std::vector<double> waypoints = {
+        0.0, 0.0,
+        0.5, 0.2,
+    };
+    // clang-format on
+    const std::vector<std::size_t> waypoints_dims = {2, 2};
+    BOOST_TEST_REQUIRE(
+        viam_trajex_tensor_map_insert_f64(inputs, viam_trajex_totg_key_waypoints_rads, 2, waypoints_dims.data(), waypoints.data()) == 0);
+}
+
+std::vector<double> sample_times(const viam_trajex_tensor_map_t* outputs) {
+    const auto times = view_required(outputs, viam_trajex_totg_key_sample_times_sec);
+    const auto* t = static_cast<const double*>(times.data);
+    return {t, t + times.dims[0]};
+}
+
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(trajectory_sample_matches_generate) {
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+
+    const auto generated = make_map();
+    BOOST_TEST_REQUIRE(run_totg(inputs.get(), generated.get()).status == 0);
+
+    // The one-shot call is the handle API composed, and its default frequency is 100 Hz.
+    const auto trajectory = make_trajectory(inputs.get());
+    const auto options = make_sampling_options(100.0);
+    const auto sampled = make_map();
+    BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), options.get(), sampled.get()).status == 0);
+
+    for (const char* key : {viam_trajex_totg_key_sample_times_sec,
+                            viam_trajex_totg_key_configurations_rads,
+                            viam_trajex_totg_key_velocities_rads_per_sec,
+                            viam_trajex_totg_key_accelerations_rads_per_sec2}) {
+        BOOST_TEST_CONTEXT(key) {
+            const auto a = view_required(generated.get(), key);
+            const auto b = view_required(sampled.get(), key);
+            BOOST_TEST_REQUIRE(a.rank == b.rank);
+            std::size_t count = 1;
+            for (std::size_t d = 0; d < a.rank; ++d) {
+                BOOST_TEST_REQUIRE(a.dims[d] == b.dims[d]);
+                count *= a.dims[d];
+            }
+            const auto* x = static_cast<const double*>(a.data);
+            const auto* y = static_cast<const double*>(b.data);
+            for (std::size_t i = 0; i < count; ++i) {
+                BOOST_TEST(x[i] == y[i]);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_samples_one_period_apart_over_a_target_duration) {
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+    const auto trajectory = make_trajectory(inputs.get());
+
+    constexpr double k_frequency = 100.0;
+    const double target = 1.5 * duration_of(trajectory.get());
+    const auto options = make_sampling_options(k_frequency, target);
+    const auto outputs = make_map();
+    BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), options.get(), outputs.get()).status == 0);
+
+    const auto times = sample_times(outputs.get());
+    const auto ticks = static_cast<std::size_t>(std::ceil(target * k_frequency));
+    BOOST_TEST_REQUIRE(times.size() == ticks + 1);
+    for (std::size_t k = 0; k < times.size(); ++k) {
+        BOOST_TEST(std::abs(times[k] - (static_cast<double>(k) / k_frequency)) < 1e-9);
+    }
+
+    // The last sample lands on the last waypoint.
+    const auto configurations = view_required(outputs.get(), viam_trajex_totg_key_configurations_rads);
+    const auto* c = static_cast<const double*>(configurations.data);
+    BOOST_TEST(c[(ticks * 2) + 0] == 2.0);
+    BOOST_TEST(c[(ticks * 2) + 1] == 1.0);
+}
+
+BOOST_AUTO_TEST_CASE(trajectories_sampled_to_a_common_duration_finish_together) {
+    const auto long_inputs = make_map();
+    populate_simple_totg_inputs(long_inputs.get());
+    const auto short_inputs = make_map();
+    populate_simple_totg_inputs(short_inputs.get());
+    replace_with_short_waypoints(short_inputs.get());
+
+    const auto long_trajectory = make_trajectory(long_inputs.get());
+    const auto short_trajectory = make_trajectory(short_inputs.get());
+    const double long_duration = duration_of(long_trajectory.get());
+    const double short_duration = duration_of(short_trajectory.get());
+    BOOST_TEST_REQUIRE(short_duration < long_duration);
+
+    const auto options = make_sampling_options(100.0, std::max(long_duration, short_duration));
+    const auto long_outputs = make_map();
+    const auto short_outputs = make_map();
+    BOOST_TEST_REQUIRE(sample_trajectory(long_trajectory.get(), options.get(), long_outputs.get()).status == 0);
+    BOOST_TEST_REQUIRE(sample_trajectory(short_trajectory.get(), options.get(), short_outputs.get()).status == 0);
+
+    const auto long_times = sample_times(long_outputs.get());
+    const auto short_times = sample_times(short_outputs.get());
+    BOOST_TEST_REQUIRE(long_times.size() == short_times.size());
+    BOOST_TEST(std::abs(long_times.back() - short_times.back()) < 1e-9);
+}
+
+BOOST_AUTO_TEST_CASE(generate_rejects_a_target_duration) {
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+    BOOST_TEST_REQUIRE(viam_trajex_tensor_map_insert_scalar_f64(inputs.get(), viam_trajex_totg_key_target_duration_sec, 10.0) == 0);
+
+    const auto outputs = make_map();
+    const auto result = run_totg(inputs.get(), outputs.get());
+    BOOST_TEST(result.status == -1);
+    BOOST_TEST_REQUIRE(result.error);
+    BOOST_TEST(std::string(result.error.get()).find(viam_trajex_totg_key_target_duration_sec) != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_create_rejects_sampling_inputs) {
+    for (const char* key : {viam_trajex_totg_key_trajectory_sampling_freq_hz, viam_trajex_totg_key_target_duration_sec}) {
+        BOOST_TEST_CONTEXT(key) {
+            const auto inputs = make_map();
+            populate_simple_totg_inputs(inputs.get());
+            BOOST_TEST_REQUIRE(viam_trajex_tensor_map_insert_scalar_f64(inputs.get(), key, 1.0) == 0);
+
+            const char* raw = nullptr;
+            const trajectory_owner trajectory{viam_trajex_totg_trajectory_create(nullptr, inputs.get(), &raw)};
+            const error_string owned_error{raw};
+            BOOST_TEST(!trajectory);
+            BOOST_TEST_REQUIRE(owned_error);
+            BOOST_TEST(std::string(owned_error.get()).find("controls sampling") != std::string::npos);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_sample_defaults_its_rate_as_generate_does) {
+    // Neither call is given a rate, so both must fall back to the same default.
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+    const auto generated = make_map();
+    BOOST_TEST_REQUIRE(run_totg(inputs.get(), generated.get()).status == 0);
+
+    const auto trajectory = make_trajectory(inputs.get());
+    const auto options = make_map();
+    const auto sampled = make_map();
+    BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), options.get(), sampled.get()).status == 0);
+
+    BOOST_TEST(sample_times(sampled.get()) == sample_times(generated.get()), boost::test_tools::per_element());
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_sample_rejects_a_target_shorter_than_the_trajectory) {
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+    const auto trajectory = make_trajectory(inputs.get());
+
+    const auto options = make_sampling_options(100.0, 0.5 * duration_of(trajectory.get()));
+    const auto outputs = make_map();
+    const auto result = sample_trajectory(trajectory.get(), options.get(), outputs.get());
+    BOOST_TEST(result.status == -1);
+    BOOST_TEST(static_cast<bool>(result.error));
+
+    // A failed sample leaves the outputs as they were, empty here.
+    view_fields v;
+    BOOST_TEST(viam_trajex_tensor_map_view(outputs.get(), viam_trajex_totg_key_sample_times_sec, &v.dtype, &v.rank, &v.dims, &v.data) != 0);
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_handle_rejects_null_arguments) {
+    const char* raw = nullptr;
+    const trajectory_owner trajectory{viam_trajex_totg_trajectory_create(nullptr, nullptr, &raw)};
+    const error_string create_error{raw};
+    BOOST_TEST(!trajectory);
+    BOOST_TEST(static_cast<bool>(create_error));
+
+    const auto options = make_sampling_options(100.0);
+    const auto outputs = make_map();
+    BOOST_TEST(sample_trajectory(nullptr, options.get(), outputs.get()).status == -1);
+
+    viam_trajex_totg_trajectory_destroy(nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_with_kinematics_respects_a_tcp_cap_and_slows_under_it) {
+    const auto chain = make_planar_2link_chain();
+    const auto inputs = make_map();
+    populate_tcp_bound_inputs(inputs.get());
+    BOOST_TEST_REQUIRE(viam_trajex_tensor_map_insert_scalar_f64(inputs.get(), viam_trajex_totg_key_tcp_max_linear_speed, k_tcp_cap) == 0);
+
+    const char* raw = nullptr;
+    const trajectory_owner trajectory{viam_trajex_totg_trajectory_create(chain.get(), inputs.get(), &raw)};
+    const error_string owned_error{raw};
+    BOOST_TEST_REQUIRE(static_cast<bool>(trajectory));
+
+    // At full speed the TCP rides the cap, as it does for viam_trajex_totg_generate.
+    constexpr double k_frequency = 100.0;
+    const auto full_speed = make_sampling_options(k_frequency);
+    const auto full_outputs = make_map();
+    BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), full_speed.get(), full_outputs.get()).status == 0);
+    const double full_peak = peak_tcp_speed(chain.get(), full_outputs.get());
+    BOOST_TEST(full_peak <= k_tcp_cap * (1.0 + 1e-3));
+    BOOST_TEST(full_peak > k_tcp_cap * 0.99);
+
+    // Stretched, TCP speed scales with the traversal rate, so the TCP rides the cap scaled down by
+    // that rate rather than the cap itself.
+    const double optimal = duration_of(trajectory.get());
+    const double target = 2.0 * optimal;
+    const double rate = (optimal * k_frequency) / std::ceil(target * k_frequency);
+    const auto stretched = make_sampling_options(k_frequency, target);
+    const auto stretched_outputs = make_map();
+    BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), stretched.get(), stretched_outputs.get()).status == 0);
+    const double stretched_peak = peak_tcp_speed(chain.get(), stretched_outputs.get());
+    BOOST_TEST(stretched_peak <= rate * k_tcp_cap * (1.0 + 1e-3));
+    BOOST_TEST(stretched_peak > rate * k_tcp_cap * 0.99);
 }

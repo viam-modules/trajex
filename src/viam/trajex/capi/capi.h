@@ -459,6 +459,7 @@ VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_configurations_rads[
 VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_path_colinearization_ratio[];
 VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_path_tolerance_delta_rads[];
 VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_sample_times_sec[];
+VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_target_duration_sec[];
 VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_tcp_max_linear_speed[];
 VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_trajectory_sampling_freq_hz[];
 VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_velocities_rads_per_sec[];
@@ -470,6 +471,10 @@ VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_waypoints_rads[];
 
 ///
 /// Generate a time-optimal trajectory from a waypoint sequence using the Kunz & Stilman TOTG algorithm.
+///
+/// Equivalent to `viam_trajex_totg_trajectory_create` followed by `viam_trajex_totg_trajectory_sample` at
+/// `trajectory_sampling_freq_hz` over the trajectory's own duration, without keeping the trajectory. See
+/// `viam_trajex_totg_trajectory_sample` for how samples are placed and labelled.
 ///
 /// On success, any prior contents of `outputs` are replaced by the generated output tensors. On failure, `outputs` is
 /// left unchanged.
@@ -500,13 +505,16 @@ VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_waypoints_rads[];
 /// | `trajectory_sampling_freq_hz` | F64 | `[1]` | `100.0` | Output sample rate in Hz |
 /// | `tcp_max_linear_speed` | F64 | `[1]` | none | Cap on the TCP's speed; requires `chain` |
 ///
+/// `target_duration_sec` is rejected. Choosing one needs the trajectory's own duration, which only the trajectory
+/// handle API reveals.
+///
 /// ## Outputs
 ///
 /// Always present on success.
 ///
 /// | Key | Dtype | Shape | Meaning |
 /// |-----|-------|-------|---------|
-/// | `sample_times_sec` | F64 | `[n_samples]` | Sample timestamps from `t=0`, seconds |
+/// | `sample_times_sec` | F64 | `[n_samples]` | Sample timestamps from `t=0`, one sampling period apart, seconds |
 /// | `configurations_rads` | F64 | `[n_samples, n_dof]` | Joint positions at each sample |
 /// | `velocities_rads_per_sec` | F64 | `[n_samples, n_dof]` | Joint velocities at each sample |
 /// | `accelerations_rads_per_sec2` | F64 | `[n_samples, n_dof]` | Joint accelerations at each sample |
@@ -539,6 +547,137 @@ VIAM_TRAJEX_CAPI_API int viam_trajex_totg_generate(const viam_trajex_kinematics_
                                                    const viam_trajex_tensor_map_t* VIAM_TRAJEX_RESTRICT inputs,
                                                    viam_trajex_tensor_map_t* VIAM_TRAJEX_RESTRICT outputs,
                                                    const char** error_out);
+
+/// @}
+
+///
+/// @defgroup viam_trajex_totg_trajectory TOTG: trajectory handle
+///
+/// Trajectory generation with sampling as a separate step. A trajectory is computed once by
+/// `viam_trajex_totg_trajectory_create`, its time-optimal duration can be read with
+/// `viam_trajex_totg_trajectory_duration_sec`, and it can then be sampled any number of times by
+/// `viam_trajex_totg_trajectory_sample`, at any rate and over any duration no shorter than its own.
+///
+/// Knowing the duration before sampling is what lets trajectories planned independently be made to
+/// finish together. Sampling each with the same `target_duration_sec` and sample rate gives each the
+/// same number of samples, so they finish on the same tick.
+///
+/// @{
+///
+
+///
+/// Opaque trajectory handle. Construct via `viam_trajex_totg_trajectory_create`; release via
+/// `viam_trajex_totg_trajectory_destroy`.
+///
+typedef struct viam_trajex_totg_trajectory viam_trajex_totg_trajectory_t;
+
+///
+/// Compute a time-optimal trajectory without sampling it.
+///
+/// Takes the inputs of `viam_trajex_totg_generate` other than the ones that control sampling, with
+/// the same defaults and cross-input rules. Sampling is chosen per call to
+/// `viam_trajex_totg_trajectory_sample`, so `trajectory_sampling_freq_hz` and `target_duration_sec`
+/// are rejected here rather than silently ignored.
+///
+/// ## Required inputs
+///
+/// | Key | Dtype | Shape | Meaning |
+/// |-----|-------|-------|---------|
+/// | `waypoints_rads` | F64 | `[n_waypoints, n_dof]` | Joint configurations to follow, in radians |
+/// | `velocity_limits_rads_per_sec` | F64 | `[n_dof]` | Per-joint maximum velocity |
+/// | `acceleration_limits_rads_per_sec2` | F64 | `[n_dof]` | Per-joint maximum acceleration |
+/// | `path_tolerance_delta_rads` | F64 | `[1]` | Path-blending tolerance |
+///
+/// ## Optional inputs
+///
+/// | Key | Dtype | Shape | Default | Meaning |
+/// |-----|-------|-------|---------|---------|
+/// | `path_colinearization_ratio` | F64 | `[1]` | `0.0` (off) | Colinearization aggressiveness |
+/// | `waypoint_deduplication_tolerance_rads` | F64 | `[1]` | `1e-5` | Waypoints closer than this are merged |
+/// | `tcp_max_linear_speed` | F64 | `[1]` | none | Cap on the TCP's speed; requires `chain` |
+///
+/// @param chain Kinematics of the arm and whatever it carries, or NULL if the caller has none. Read
+///              during the call and not retained.
+///
+/// @param inputs Tensor map carrying the keys above. Must not be NULL. Read during the call and not
+///               retained.
+///
+/// @param error_out On NULL return, receives a newly-allocated NUL-terminated diagnostic string the
+///                  caller releases via `viam_trajex_string_destroy`. May be NULL if the caller does
+///                  not need a diagnostic.
+///
+/// @return Newly-allocated trajectory handle, or NULL on bad arguments, allocation failure, or a
+///         caught exception during generation.
+///
+VIAM_TRAJEX_CAPI_API viam_trajex_totg_trajectory_t* viam_trajex_totg_trajectory_create(const viam_trajex_kinematics_chain_t* chain,
+                                                                                       const viam_trajex_tensor_map_t* inputs,
+                                                                                       const char** error_out);
+
+///
+/// Destroy a trajectory and release all owned resources.
+///
+/// @param trajectory Trajectory to destroy. NULL is a no-op.
+///
+VIAM_TRAJEX_CAPI_API void viam_trajex_totg_trajectory_destroy(viam_trajex_totg_trajectory_t* trajectory);
+
+///
+/// Read a trajectory's time-optimal duration.
+///
+/// @param trajectory Trajectory to query. Must not be NULL.
+///
+/// @param out Receives the duration in seconds. Must not be NULL.
+///
+VIAM_TRAJEX_CAPI_API void viam_trajex_totg_trajectory_duration_sec(const viam_trajex_totg_trajectory_t* trajectory, double* out);
+
+///
+/// Sample a trajectory once per period of a fixed clock, over a chosen duration.
+///
+/// The duration is rounded up to a whole number of periods, `n = ceil(target_duration_sec *
+/// trajectory_sampling_freq_hz)`, and the trajectory is traversed uniformly at the speed that makes
+/// it last exactly `n` periods. The `n + 1` samples are one period apart, the first at time zero on
+/// the first waypoint and the last at `n` periods on the last waypoint. Velocities and accelerations
+/// are those of the traversal as sampled, so they agree with the configurations played one per
+/// period. A uniform slowdown keeps every joint velocity, joint acceleration and TCP speed limit the
+/// trajectory satisfies.
+///
+/// The traversal is never faster than the trajectory's time-optimal duration allows. With the
+/// default target, it is the trajectory at full speed, stretched by less than one period to fit the
+/// clock.
+///
+/// On success, any prior contents of `outputs` are replaced. On failure, `outputs` is left unchanged.
+///
+/// ## Optional inputs
+///
+/// The sample rate defaults to the same value as for `viam_trajex_totg_generate`, so a trajectory sampled with no
+/// options matches what `viam_trajex_totg_generate` would have produced from the same inputs.
+///
+/// | Key | Dtype | Shape | Default | Meaning |
+/// |-----|-------|-------|---------|---------|
+/// | `trajectory_sampling_freq_hz` | F64 | `[1]` | `100.0` | Sample rate in Hz |
+/// | `target_duration_sec` | F64 | `[1]` | the trajectory's | Duration to traverse in; not shorter than the trajectory's |
+///
+/// ## Outputs
+///
+/// The same four keys `viam_trajex_totg_generate` produces.
+///
+/// @param trajectory Trajectory to sample. Must not be NULL.
+///
+/// @param options Tensor map carrying the keys above. Must not be NULL and must be distinct from
+///                `outputs`.
+///
+/// @param outputs Caller-allocated output tensor map. On success its contents are replaced by the
+///                samples; on failure they are unchanged. Must not be NULL.
+///
+/// @param error_out On `-1` return, receives a newly-allocated NUL-terminated diagnostic string the
+///                  caller releases via `viam_trajex_string_destroy`. On success, `*error_out` is
+///                  set to NULL. May be NULL if the caller does not need a diagnostic.
+///
+/// @return 0 on success, -1 on failure.
+///
+VIAM_TRAJEX_CAPI_API int viam_trajex_totg_trajectory_sample(const viam_trajex_totg_trajectory_t* trajectory,
+                                                            const viam_trajex_tensor_map_t* VIAM_TRAJEX_RESTRICT options,
+                                                            viam_trajex_tensor_map_t* VIAM_TRAJEX_RESTRICT outputs,
+                                                            const char** error_out);
 
 /// @}
 

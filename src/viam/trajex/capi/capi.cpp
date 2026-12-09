@@ -27,10 +27,10 @@
 #endif
 
 #include <viam/trajex/kinematics/chain.hpp>
+#include <viam/trajex/totg/clocked_sampling.hpp>
 #include <viam/trajex/totg/path.hpp>
 #include <viam/trajex/totg/streaming/session.hpp>
 #include <viam/trajex/totg/trajectory.hpp>
-#include <viam/trajex/totg/uniform_sampler.hpp>
 #include <viam/trajex/totg/waypoint_accumulator.hpp>
 #include <viam/trajex/totg/waypoint_utils.hpp>
 #include <viam/trajex/types/hertz.hpp>
@@ -80,6 +80,11 @@ struct viam_trajex_totg_streaming_session {
                                        viam::trajex::types::hertz sample_rate,
                                        std::size_t dof)
         : sess(std::move(popts), std::move(topts), sample_rate), n_dof(dof) {}
+};
+
+// The opaque trajectory type.
+struct viam_trajex_totg_trajectory {
+    viam::trajex::totg::trajectory traj;
 };
 
 // The opaque kinematic chain builder type. Building consumes the C++ builder, so it is held
@@ -262,12 +267,11 @@ std::optional<viam::trajex::totg::trajectory::tcp_limits> tcp_limits_for(const v
     return viam::trajex::totg::trajectory::tcp_limits::from(chain->chain, (*cap)(0));
 }
 
-// Build a fresh output map from validated inputs. Calls directly into the
-// trajex TOTG primitives (no planner abstraction: there is no algorithm
-// fallback to orchestrate, and TOTG handles reversals natively). Throws on
-// any failure; the extern "C" wrapper converts exceptions into the
-// documented error contract.
-viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, const viam_trajex_kinematics_chain* chain) {
+// Build a trajectory from validated inputs, ignoring the keys that control sampling. Calls directly
+// into the trajex TOTG primitives (no planner abstraction: there is no algorithm fallback to
+// orchestrate, and TOTG handles reversals natively). Throws on any failure; the extern "C"
+// wrappers convert exceptions into the documented error contract.
+viam::trajex::totg::trajectory build_trajectory(const viam_trajex_tensor_map& inputs, const viam_trajex_kinematics_chain* chain) {
     namespace totg = viam::trajex::totg;
 
     // Required inputs
@@ -301,12 +305,6 @@ viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, 
         dedup_tolerance = (*xa)(0);
     }
 
-    auto sampling_freq = k_default_sampling_freq_hz;
-    if (const auto* xa = find_optional_tensor<viam::trajex::xvector<double>>(inputs, viam_trajex_totg_key_trajectory_sampling_freq_hz)) {
-        require_scalar(*xa, viam_trajex_totg_key_trajectory_sampling_freq_hz);
-        sampling_freq = (*xa)(0);
-    }
-
     // Hand the waypoints xarray directly to the accumulator: it borrows
     // (the input map owns and outlives this function), no copy.
     auto accumulator = totg::deduplicate_waypoints(totg::waypoint_accumulator{waypoints}, dedup_tolerance);
@@ -321,17 +319,44 @@ viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, 
     topts.max_velocity = velocity_limits;
     topts.max_acceleration = acceleration_limits;
     topts.tcp = tcp_limits_for(inputs, chain, n_dof);
-    auto traj = totg::trajectory::create(std::move(p), std::move(topts));
+    return totg::trajectory::create(std::move(p), std::move(topts));
+}
 
-    auto sampler = totg::uniform_sampler::quantized_for_trajectory(traj, viam::trajex::types::hertz{sampling_freq});
-
-    // Preallocate the output xarrays at their final shape.
-    // `calculate_quantized_samples` is the same calculation the sampler
-    // factory used internally, so the counts agree.
-    const auto n_samples = totg::uniform_sampler::calculate_quantized_samples(traj.duration().count(), sampling_freq);
-    if (n_samples == 0) {
-        throw std::logic_error("internal: sampler produced no samples");
+// Sampling inputs are separate from trajectory inputs so that the handle API can take them per
+// sample. Creating a handle refuses them rather than ignoring them, since a caller who passed one
+// at creation expected it to have an effect.
+void reject_sampling_inputs(const viam_trajex_tensor_map& inputs) {
+    for (const char* key : {viam_trajex_totg_key_trajectory_sampling_freq_hz, viam_trajex_totg_key_target_duration_sec}) {
+        if (find_tensor(inputs.tensors, key) != inputs.tensors.end()) {
+            std::ostringstream oss;
+            oss << "input '" << key << "' controls sampling and belongs to viam_trajex_totg_trajectory_sample";
+            throw std::invalid_argument(oss.str());
+        }
     }
+}
+
+// Sample a trajectory once per period over the requested duration, into a fresh output map.
+viam_trajex_tensor_map sample_trajectory(const viam::trajex::totg::trajectory& traj, const viam_trajex_tensor_map& options) {
+    namespace totg = viam::trajex::totg;
+
+    auto sampling_freq = k_default_sampling_freq_hz;
+    if (const auto* xa = find_optional_tensor<viam::trajex::xvector<double>>(options, viam_trajex_totg_key_trajectory_sampling_freq_hz)) {
+        require_scalar(*xa, viam_trajex_totg_key_trajectory_sampling_freq_hz);
+        sampling_freq = (*xa)(0);
+    }
+
+    std::optional<totg::trajectory::seconds> target_duration;
+    if (const auto* xa = find_optional_tensor<viam::trajex::xvector<double>>(options, viam_trajex_totg_key_target_duration_sec)) {
+        require_scalar(*xa, viam_trajex_totg_key_target_duration_sec);
+        target_duration = totg::trajectory::seconds{(*xa)(0)};
+    }
+
+    const auto sampling = totg::clocked_sampling_for(traj, viam::trajex::types::hertz{sampling_freq}, target_duration);
+
+    // Preallocate the output xarrays at their final shape. The sampler knows exactly how many
+    // samples it will produce, so the counts agree by construction.
+    const auto n_samples = sampling.sampler.remaining();
+    const auto n_dof = traj.dof();
 
     viam::trajex::xvector<double> times(viam::trajex::xvector<double>::shape_type{n_samples});
     viam::trajex::xmatrix<double> configurations(viam::trajex::xmatrix<double>::shape_type{n_samples, n_dof});
@@ -339,7 +364,7 @@ viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, 
     viam::trajex::xmatrix<double> accelerations(viam::trajex::xmatrix<double>::shape_type{n_samples, n_dof});
 
     std::size_t idx = 0;
-    for (const auto& sample : traj.samples(sampler)) {
+    for (const auto& sample : sampling.samples()) {
         if (idx >= n_samples) {
             throw std::logic_error("internal: sampler produced more samples than expected");
         }
@@ -363,6 +388,18 @@ viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, 
     out.tensors.emplace(viam_trajex_totg_key_accelerations_rads_per_sec2, std::move(accelerations));
 
     return out;
+}
+
+// The one-shot entry point is the handle API composed: build the trajectory, then sample it, both
+// from the same map. A target duration is refused rather than honored, because a caller cannot
+// choose one sensibly without the trajectory's own duration, which only the handle API reveals.
+viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, const viam_trajex_kinematics_chain* chain) {
+    if (find_tensor(inputs.tensors, viam_trajex_totg_key_target_duration_sec) != inputs.tensors.end()) {
+        std::ostringstream oss;
+        oss << "input '" << viam_trajex_totg_key_target_duration_sec << "' is only accepted by viam_trajex_totg_trajectory_sample";
+        throw std::invalid_argument(oss.str());
+    }
+    return sample_trajectory(build_trajectory(inputs, chain), inputs);
 }
 
 // Build a streaming session from a config tensor map. Throws on missing required keys,
@@ -488,6 +525,7 @@ const char viam_trajex_totg_key_configurations_rads[] = "configurations_rads";
 const char viam_trajex_totg_key_path_colinearization_ratio[] = "path_colinearization_ratio";
 const char viam_trajex_totg_key_path_tolerance_delta_rads[] = "path_tolerance_delta_rads";
 const char viam_trajex_totg_key_sample_times_sec[] = "sample_times_sec";
+const char viam_trajex_totg_key_target_duration_sec[] = "target_duration_sec";
 const char viam_trajex_totg_key_tcp_max_linear_speed[] = "tcp_max_linear_speed";
 const char viam_trajex_totg_key_trajectory_sampling_freq_hz[] = "trajectory_sampling_freq_hz";
 const char viam_trajex_totg_key_velocities_rads_per_sec[] = "velocities_rads_per_sec";
@@ -828,6 +866,77 @@ int viam_trajex_totg_generate(const viam_trajex_kinematics_chain_t* chain,
         // so success is observable as a single atomic replacement of the
         // caller's map contents.
         *outputs = totg_generate_impl(*inputs, chain);
+        return 0;
+    } catch (const std::exception& e) {
+        if (error_out) {
+            *error_out = duplicate_error_string(e.what());
+        }
+        return -1;
+    } catch (...) {
+        if (error_out) {
+            *error_out = duplicate_error_string("unknown exception");
+        }
+        return -1;
+    }
+}
+
+viam_trajex_totg_trajectory_t* viam_trajex_totg_trajectory_create(const viam_trajex_kinematics_chain_t* chain,
+                                                                  const viam_trajex_tensor_map_t* inputs,
+                                                                  const char** error_out) {
+    if (error_out) {
+        *error_out = nullptr;
+    }
+    try {
+        if (!inputs) {
+            throw std::invalid_argument("inputs is null");
+        }
+        reject_sampling_inputs(*inputs);
+        return new viam_trajex_totg_trajectory{build_trajectory(*inputs, chain)};
+    } catch (const std::exception& e) {
+        if (error_out) {
+            *error_out = duplicate_error_string(e.what());
+        }
+        return nullptr;
+    } catch (...) {
+        if (error_out) {
+            *error_out = duplicate_error_string("unknown exception");
+        }
+        return nullptr;
+    }
+}
+
+void viam_trajex_totg_trajectory_destroy(viam_trajex_totg_trajectory_t* trajectory) {
+    try {
+        delete trajectory;
+    } catch (...) {  // NOLINT(bugprone-empty-catch)
+        // Defensive boundary; the trajectory destructor should be noexcept.
+    }
+}
+
+void viam_trajex_totg_trajectory_duration_sec(const viam_trajex_totg_trajectory_t* trajectory, double* out) {
+    *out = trajectory->traj.duration().count();
+}
+
+int viam_trajex_totg_trajectory_sample(const viam_trajex_totg_trajectory_t* trajectory,
+                                       const viam_trajex_tensor_map_t* options,
+                                       viam_trajex_tensor_map_t* outputs,
+                                       const char** error_out) {
+    if (error_out) {
+        *error_out = nullptr;
+    }
+    try {
+        if (!trajectory) {
+            throw std::invalid_argument("trajectory is null");
+        }
+        if (!options) {
+            throw std::invalid_argument("options is null");
+        }
+        if (!outputs) {
+            throw std::invalid_argument("outputs is null");
+        }
+        // As in viam_trajex_totg_generate, build locally and replace the caller's map only once
+        // everything has succeeded.
+        *outputs = sample_trajectory(trajectory->traj, *options);
         return 0;
     } catch (const std::exception& e) {
         if (error_out) {

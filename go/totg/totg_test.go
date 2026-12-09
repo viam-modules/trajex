@@ -27,6 +27,7 @@ func TestSchemaKeysMatchABI(t *testing.T) {
 		{"colin", totg.KeyPathColinearizationRatio, "path_colinearization_ratio"},
 		{"dedup", totg.KeyWaypointDeduplicationToleranceRads, "waypoint_deduplication_tolerance_rads"},
 		{"sampling_freq", totg.KeyTrajectorySamplingFreqHz, "trajectory_sampling_freq_hz"},
+		{"target_duration", totg.KeyTargetDurationSec, "target_duration_sec"},
 		{"sample_times", totg.KeySampleTimesSec, "sample_times_sec"},
 		{"configs", totg.KeyConfigurationsRads, "configurations_rads"},
 		{"vels", totg.KeyVelocitiesRadsPerSec, "velocities_rads_per_sec"},
