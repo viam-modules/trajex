@@ -103,7 +103,7 @@ BOOST_AUTO_TEST_CASE(samples_one_period_apart_from_start_to_end) {
 BOOST_AUTO_TEST_CASE(equal_target_durations_give_equal_tick_counts) {
     const trajectory longer = build_time_optimal_trajectory();
     const trajectory shorter = build_time_optimal_trajectory(xmatrix<>{{0.0, 0.0, 0.0}, {0.5, 0.2, 0.0}});
-    BOOST_REQUIRE_LT(shorter.duration(), longer.duration());
+    BOOST_REQUIRE_LT(shorter.duration().count(), longer.duration().count());
 
     // Both arms finish when the longer one would at full speed.
     const auto target = std::max(longer.duration(), shorter.duration());
