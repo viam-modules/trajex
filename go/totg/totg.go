@@ -35,6 +35,7 @@ var (
 	KeyPathColinearizationRatio           string //nolint:revive
 	KeyWaypointDeduplicationToleranceRads string //nolint:revive
 	KeyTrajectorySamplingFreqHz           string //nolint:revive
+	KeyTargetDurationSec                  string //nolint:revive
 	KeySampleTimesSec                     string //nolint:revive
 	KeyConfigurationsRads                 string //nolint:revive
 	KeyVelocitiesRadsPerSec               string //nolint:revive
@@ -50,6 +51,7 @@ func init() {
 	KeyPathColinearizationRatio = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_path_colinearization_ratio))
 	KeyWaypointDeduplicationToleranceRads = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_waypoint_deduplication_tolerance_rads))
 	KeyTrajectorySamplingFreqHz = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_trajectory_sampling_freq_hz))
+	KeyTargetDurationSec = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_target_duration_sec))
 	KeySampleTimesSec = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_sample_times_sec))
 	KeyConfigurationsRads = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_configurations_rads))
 	KeyVelocitiesRadsPerSec = capi.CStr(unsafe.Pointer(&C.viam_trajex_totg_key_velocities_rads_per_sec))

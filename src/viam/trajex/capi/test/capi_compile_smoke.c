@@ -37,6 +37,12 @@ int main(void) {
     (void)viam_trajex_string_destroy;
     (void)viam_trajex_totg_generate;
 
+    // Trajectory handle entry points.
+    (void)viam_trajex_totg_trajectory_create;
+    (void)viam_trajex_totg_trajectory_destroy;
+    (void)viam_trajex_totg_trajectory_duration_sec;
+    (void)viam_trajex_totg_trajectory_sample;
+
     // Kinematic chain entry points.
     (void)viam_trajex_kinematics_chain_builder_create;
     (void)viam_trajex_kinematics_chain_builder_destroy;
@@ -70,6 +76,7 @@ int main(void) {
     (void)viam_trajex_totg_key_path_colinearization_ratio;
     (void)viam_trajex_totg_key_waypoint_deduplication_tolerance_rads;
     (void)viam_trajex_totg_key_trajectory_sampling_freq_hz;
+    (void)viam_trajex_totg_key_target_duration_sec;
     (void)viam_trajex_totg_key_tcp_max_linear_speed;
     (void)viam_trajex_totg_key_sample_times_sec;
     (void)viam_trajex_totg_key_configurations_rads;

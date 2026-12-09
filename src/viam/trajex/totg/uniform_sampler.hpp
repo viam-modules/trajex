@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <utility>
 
 #include <viam/trajex/totg/export.hpp>
 #include <viam/trajex/totg/trajectory.hpp>
@@ -14,7 +16,7 @@ namespace viam::trajex::totg {
 /// Uniform time-step sampler.
 ///
 /// Samples a trajectory at regular time intervals over the closed range `[start, duration]`,
-/// where `start` defaults to zero and `duration` is the trajectory's duration. Non-zero
+/// where `start` defaults to zero and `duration` is the duration of the cursor it drives. Non-zero
 /// `start` values support chaining samplers across trajectory boundaries without
 /// duplicating the seam sample.
 ///
@@ -94,13 +96,17 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     /// Positions the cursor without producing a sample, leaving the caller to decide whether
     /// to build one and where to put it.
     ///
+    /// The samples are spread over `[start, cursor.duration()]` on the cursor's own clock, so
+    /// the same sampler works over a trajectory's cursor or over a cursor layered on one.
+    ///
     /// @param cursor Cursor to advance
     /// @return True if the cursor was advanced, false if the trajectory is exhausted
     ///
-    bool advance(trajectory::cursor& cursor);
+    template <trajectory_details::sampling_cursor<struct trajectory::sample> C>
+    bool advance(C& cursor);
 
     ///
-    /// Gets next sample, advancing cursor by dt.
+    /// Gets the next sample, advancing the cursor to it.
     ///
     /// Equivalent to `advance()` followed by `cursor.sample()`. Allocates a sample per call;
     /// callers sampling in a loop should prefer `advance()` with the cursor's filling
@@ -109,7 +115,8 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     /// @param cursor Cursor to sample and advance
     /// @return Sample at current cursor time, or nullopt if past trajectory end
     ///
-    std::optional<struct trajectory::sample> next(trajectory::cursor& cursor);
+    template <trajectory_details::sampling_cursor<struct trajectory::sample> C>
+    std::optional<struct trajectory::sample> next(C& cursor);
 
     ///
     /// Gets the number of samples the sampler has yet to produce.
@@ -123,6 +130,33 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     std::size_t next_sample_ = 0;
     trajectory::seconds start_;
 };
+
+template <trajectory_details::sampling_cursor<struct trajectory::sample> C>
+bool uniform_sampler::advance(C& cursor) {
+    if (next_sample_ == num_samples_) {
+        return false;
+    }
+
+    // Compute target time via `linspace` over [start_, duration] with a special case for
+    // the exact endpoint.
+    const auto when = (next_sample_ == num_samples_ - 1) ? 1.0 : static_cast<double>(next_sample_) / static_cast<double>(num_samples_ - 1);
+
+    cursor.seek(trajectory::seconds{std::lerp(start_.count(), cursor.duration().count(), when)});
+
+    ++next_sample_;
+    return true;
+}
+
+template <trajectory_details::sampling_cursor<struct trajectory::sample> C>
+std::optional<struct trajectory::sample> uniform_sampler::next(C& cursor) {
+    if (!advance(cursor)) {
+        return std::nullopt;
+    }
+
+    std::optional<struct trajectory::sample> result{std::in_place};
+    cursor.sample(*result);
+    return result;
+}
 
 // Verify that uniform_sampler satisfies the sampler concepts. It knows its sample count from
 // construction, so it is sized, and a range over it can report how many samples remain.
