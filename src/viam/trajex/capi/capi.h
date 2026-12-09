@@ -553,14 +553,14 @@ VIAM_TRAJEX_CAPI_API int viam_trajex_totg_generate(const viam_trajex_kinematics_
 ///
 /// @defgroup viam_trajex_totg_trajectory TOTG: trajectory handle
 ///
-/// Trajectory generation with sampling as a separate step. A trajectory is computed once by
-/// `viam_trajex_totg_trajectory_create`, its time-optimal duration can be read with
-/// `viam_trajex_totg_trajectory_duration_sec`, and it can then be sampled any number of times by
-/// `viam_trajex_totg_trajectory_sample`, at any rate and over any duration no shorter than its own.
+/// Trajectory generation with sampling as a separate step. `viam_trajex_totg_trajectory_create`
+/// computes a trajectory once, and `viam_trajex_totg_trajectory_duration_sec` reports its
+/// time-optimal duration. `viam_trajex_totg_trajectory_sample` can then sample it any number of
+/// times, at any rate and over any duration no shorter than its own.
 ///
-/// Knowing the duration before sampling is what lets trajectories planned independently be made to
-/// finish together. Sampling each with the same `target_duration_sec` and sample rate gives each the
-/// same number of samples, so they finish on the same tick.
+/// Knowing the duration before sampling lets trajectories planned independently finish together.
+/// Sampled with the same `target_duration_sec` and sample rate, each gets the same number of
+/// samples, and they finish on the same tick.
 ///
 /// @{
 ///

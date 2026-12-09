@@ -44,16 +44,16 @@ struct clocked_sampling {
 ///
 /// Prepares to sample a trajectory on a fixed clock, traversing it in a chosen duration.
 ///
-/// The span is rounded up to a whole number of ticks, `n = ceil(duration * frequency)`, and the
-/// trajectory is traversed uniformly at the rate that makes it last exactly `n` ticks. The `n + 1`
-/// samples are then one period apart, up to floating point, with the first at time zero on the
-/// trajectory's start and the last at `n / frequency` on its end. The rate never exceeds
-/// `traj.duration() / duration`, so the traversal is never faster than requested, and a uniform
-/// slowdown preserves every limit the trajectory satisfies.
+/// The duration is rounded up to a whole number of ticks, `n = ceil(duration * frequency)`, and
+/// the trajectory is traversed uniformly at the rate that makes it last exactly `n` ticks. The
+/// `n + 1` samples are one period apart, up to floating point. The first is at time zero on the
+/// trajectory's start, and the last is at `n / frequency` on its end.
 ///
-/// Trajectories prepared with the same duration and frequency get the same number of ticks, so
-/// they finish on the same tick. With the default duration, this is the trajectory at full speed,
-/// stretched by less than one tick to fit the clock.
+/// The rate never exceeds `traj.duration() / duration`, so the traversal is never faster than
+/// requested. A uniform slowdown preserves every limit the trajectory satisfies. Trajectories
+/// prepared with the same duration and frequency get the same number of ticks, so they finish
+/// together. With the default duration, this is the trajectory at full speed, stretched by less
+/// than one tick to fit the clock.
 ///
 /// @param traj Trajectory to sample
 /// @param frequency Clock frequency
@@ -82,11 +82,10 @@ inline clocked_sampling clocked_sampling_for(const trajectory& traj,
         throw std::invalid_argument{"clocked_sampling_for: duration and frequency produce a non-finite tick count"};
     }
 
-    // Rounding the tick count up is what keeps the rate at or below one: `ticks` is at least
-    // `target * frequency`, which is at least `optimal * frequency`, and a correctly rounded
-    // quotient of a number by one no smaller than it cannot exceed one. The sample count is handed
-    // to the sampler rather than recomputed from the scaled duration, because `ticks / frequency`
-    // multiplied back by the frequency can land a hair above `ticks` and round up to one more.
+    // Because `ticks` is at least `optimal * frequency`, the rate can't exceed one, even after
+    // rounding. We hand the sampler its count rather than letting it recompute one from the scaled
+    // duration, because `ticks / frequency` times the frequency can land a hair above `ticks` and
+    // round up to one tick too many.
     const double rate = (optimal * frequency.value) / ticks;
     return {time_scaled_cursor<>{traj.create_cursor(), rate}, uniform_sampler{static_cast<std::size_t>(ticks) + 1}};
 }

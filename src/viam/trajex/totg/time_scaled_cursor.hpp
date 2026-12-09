@@ -15,13 +15,13 @@ namespace viam::trajex::totg {
 /// Cursor that traverses another cursor uniformly slower.
 ///
 /// Wraps a cursor on some clock `tau` and presents it on a clock `t`, with `tau = rate * t` for a
-/// constant rate in (0, 1]. Seeking to `t` seeks the inner cursor to `rate * t`. A sample reports
-/// the time `t`, the inner cursor's configuration unchanged, its velocity scaled by `rate`, and its
-/// acceleration scaled by `rate` squared, which is the chain rule applied to the reparameterization.
-/// The duration is the inner cursor's duration divided by the rate.
+/// constant rate in (0, 1]. Seeking to `t` seeks the inner cursor to `rate * t`, and the duration
+/// is the inner cursor's divided by the rate. By the chain rule, a sample keeps the inner
+/// configuration, scales its velocity by `rate` and its acceleration by `rate` squared, and
+/// reports the time `t`.
 ///
-/// A uniform slowdown preserves every joint velocity, joint acceleration, and TCP speed limit the
-/// inner trajectory satisfies, and its path and endpoints exactly.
+/// A uniform slowdown preserves the path, the endpoints, and every joint velocity, joint
+/// acceleration and TCP speed limit the inner trajectory satisfies.
 ///
 /// @tparam Inner Cursor being traversed
 ///

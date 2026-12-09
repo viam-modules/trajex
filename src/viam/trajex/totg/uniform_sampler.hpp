@@ -106,7 +106,7 @@ class VIAM_TRAJEX_TOTG_API uniform_sampler {
     bool advance(C& cursor);
 
     ///
-    /// Gets next sample, advancing cursor by dt.
+    /// Gets the next sample, advancing the cursor to it.
     ///
     /// Equivalent to `advance()` followed by `cursor.sample()`. Allocates a sample per call;
     /// callers sampling in a loop should prefer `advance()` with the cursor's filling

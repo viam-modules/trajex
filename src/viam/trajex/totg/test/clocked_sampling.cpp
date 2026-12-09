@@ -1,5 +1,4 @@
-// Tests for sampling a trajectory on a fixed clock: the time-scaling cursor, and the cursor and
-// sampler pair that clocked_sampling_for builds from it.
+// Clocked sampling tests: time_scaled_cursor and clocked_sampling_for
 
 #include <algorithm>
 #include <array>
@@ -28,8 +27,7 @@ using viam::trajex::totg::time_scaled_cursor;
 using viam::trajex::totg::trajectory;
 using viam::trajex::types::hertz;
 
-// Unit joint limits, so that a joint's acceleration bound is one and checks against it read as
-// plain ratios.
+// Every joint gets unit limits, so checks against the acceleration bound read as plain ratios.
 trajectory build_time_optimal_trajectory(const xmatrix<>& waypoints) {
     const trajectory::options opts{.max_velocity = xt::ones<double>({3}), .max_acceleration = xt::ones<double>({3})};
     return trajectory::create(path::create(waypoints), opts);
@@ -39,8 +37,7 @@ trajectory build_time_optimal_trajectory() {
     return build_time_optimal_trajectory(xmatrix<>{{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.5}});
 }
 
-// Target durations as multiples of the trajectory's own: full speed, the ten-to-eleven-second
-// case, and a deep slowdown.
+// Target durations as multiples of the trajectory's own, from full speed to a deep slowdown.
 constexpr std::array k_stretches{1.0, 1.1, 4.0};
 
 constexpr double k_frequency = 100.0;
@@ -71,8 +68,8 @@ BOOST_AUTO_TEST_CASE(samples_one_period_apart_from_start_to_end) {
                     BOOST_CHECK_EQUAL(cursor.inner().time().count(), 0.0);
                 }
                 if (tick == ticks) {
-                    // The last sample is on the trajectory's endpoint exactly, on the tick that
-                    // ends the requested duration rounded up to whole ticks.
+                    // The last sample lands exactly on the trajectory's end, on the first tick at
+                    // or after the target duration.
                     BOOST_CHECK_EQUAL(cursor.inner().time().count(), traj.duration().count());
                     BOOST_CHECK_EQUAL(sample.s, traj.path().length());
                     BOOST_CHECK_GE(static_cast<double>(ticks) * period, target.count() * (1.0 - 1e-12));
@@ -159,12 +156,11 @@ BOOST_AUTO_TEST_CASE(clocked_motion_matches_reported_velocity_and_respects_limit
                 samples.push_back(s);
             }
 
-            // Played one sample per period, the positions are uniform-tick samples of the slowed
-            // trajectory, whose acceleration is bounded by `rate^2` times the unit limit. A central
-            // difference is then within `period * rate^2 / 2` of the true velocity, and a second
-            // difference, being a weighted average of the acceleration, is within the bound itself.
-            // The bound is widened by 1% for the integrator's own small overshoot, and the velocity
-            // check allows twice the central difference's error.
+            // Played one per period, the positions are uniform-tick samples of the slowed
+            // trajectory, whose acceleration is bounded by `rate^2`. A second difference is a
+            // weighted average of that acceleration, so it stays within the same bound. A central
+            // difference is within `period * rate^2 / 2` of the true velocity, and we allow twice
+            // that. The 1% widening covers the integrator's own small overshoot.
             const double acceleration_bound = rate * rate * 1.01;
             for (std::size_t k = 1; k + 1 < samples.size(); ++k) {
                 for (std::size_t i = 0; i != samples[k].configuration.size(); ++i) {

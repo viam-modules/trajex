@@ -977,7 +977,8 @@ BOOST_AUTO_TEST_CASE(trajectory_sample_matches_generate) {
     const auto generated = make_map();
     BOOST_TEST_REQUIRE(run_totg(inputs.get(), generated.get()).status == 0);
 
-    // The one-shot call is the handle API composed, and its default frequency is 100 Hz.
+    // viam_trajex_totg_generate samples at 100 Hz by default, so a handle sampled at that rate
+    // should match it exactly.
     const auto trajectory = make_trajectory(inputs.get());
     const auto options = make_sampling_options(100.0);
     const auto sampled = make_map();
@@ -1149,8 +1150,8 @@ BOOST_AUTO_TEST_CASE(trajectory_with_kinematics_respects_a_tcp_cap_and_slows_und
     BOOST_TEST(full_peak <= k_tcp_cap * (1.0 + 1e-3));
     BOOST_TEST(full_peak > k_tcp_cap * 0.99);
 
-    // Stretched, TCP speed scales with the traversal rate, so the TCP rides the cap scaled down by
-    // that rate rather than the cap itself.
+    // Stretched, TCP speed scales with the traversal rate, so the peak should sit at the cap times
+    // that rate.
     const double optimal = duration_of(trajectory.get());
     const double target = 2.0 * optimal;
     const double rate = (optimal * k_frequency) / std::ceil(target * k_frequency);

@@ -390,9 +390,9 @@ viam_trajex_tensor_map sample_trajectory(const viam::trajex::totg::trajectory& t
     return out;
 }
 
-// The one-shot entry point is the handle API composed: build the trajectory, then sample it, both
-// from the same map. A target duration is refused rather than honored, because a caller cannot
-// choose one sensibly without the trajectory's own duration, which only the handle API reveals.
+// The one-shot entry point builds the trajectory and then samples it, reading both steps' inputs
+// from the same map. It refuses a target duration, because a caller can't choose one sensibly
+// without knowing the trajectory's own duration, and only the handle API reveals that.
 viam_trajex_tensor_map totg_generate_impl(const viam_trajex_tensor_map& inputs, const viam_trajex_kinematics_chain* chain) {
     if (find_tensor(inputs.tensors, viam_trajex_totg_key_target_duration_sec) != inputs.tensors.end()) {
         std::ostringstream oss;

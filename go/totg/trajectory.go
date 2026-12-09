@@ -18,13 +18,12 @@ import (
 	"github.com/viam-modules/trajex/go/kinematics"
 )
 
-// Trajectory is a Go-owned handle to a trajectory computed but not yet
-// sampled. Sampling is a separate step, so the trajectory's time-optimal
-// duration is known before choosing how to sample it, and it can be sampled
-// any number of times. That is what allows trajectories planned for different
-// arms to be made to finish together: sample each with the same
-// KeyTargetDurationSec and KeyTrajectorySamplingFreqHz and they produce the
-// same number of samples.
+// Trajectory is a Go-owned handle to a trajectory that has been computed but
+// not yet sampled. Its time-optimal duration is available before sampling,
+// and it can be sampled any number of times. Trajectories planned for
+// different arms can be made to finish together by sampling each with the
+// same KeyTargetDurationSec and KeyTrajectorySamplingFreqHz, which gives them
+// the same number of samples.
 //
 // Close must be called (typically via defer) to release the underlying C
 // resource.
@@ -33,10 +32,10 @@ type Trajectory struct {
 }
 
 // NewTrajectory computes a trajectory from the named-tensor inputs map without
-// sampling it. The inputs are those of Generate other than the ones that
-// control sampling: KeyTrajectorySamplingFreqHz and KeyTargetDurationSec are
-// rejected, since they belong to Sample. See the trajex C ABI header for the
-// full schema. The inputs map is only read during the call.
+// sampling it. It takes the inputs of Generate except those that control
+// sampling. KeyTrajectorySamplingFreqHz and KeyTargetDurationSec belong to
+// Sample, and are rejected here. See the trajex C ABI header for the full
+// schema. The inputs map is only read during the call.
 //
 // NewTrajectory honors ctx as Generate does.
 func NewTrajectory(ctx context.Context, inputs *trajex.TensorMap) (*Trajectory, error) {
@@ -101,12 +100,12 @@ func (t *Trajectory) DurationSec() float64 {
 
 // Sample samples the trajectory once per period of a fixed clock, writing the
 // samples into outputs under the same keys Generate produces. The options map
-// may carry KeyTrajectorySamplingFreqHz, defaulting to the rate Generate uses,
-// and KeyTargetDurationSec, in seconds, to traverse the trajectory more slowly
-// than its time-optimal duration. The duration is rounded up to a whole number
-// of periods, the first sample lands on the first waypoint and the last on the
-// last, and velocities and accelerations describe the motion as sampled. See
-// the trajex C ABI header for the details.
+// may carry KeyTrajectorySamplingFreqHz, which defaults to the rate Generate
+// uses. It may also carry KeyTargetDurationSec, in seconds, to traverse the
+// trajectory more slowly than its time-optimal duration. That duration is
+// rounded up to a whole number of periods. The first sample lands on the first
+// waypoint and the last on the last, and velocities and accelerations describe
+// the motion as sampled. See the trajex C ABI header for the details.
 //
 // On failure, outputs is left unchanged. Sample honors ctx as Generate does.
 func (t *Trajectory) Sample(ctx context.Context, options, outputs *trajex.TensorMap) error {

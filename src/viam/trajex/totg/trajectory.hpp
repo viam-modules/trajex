@@ -29,17 +29,16 @@ namespace trajectory_details {
 ///
 /// Concept for a cursor that samplers and sample ranges can drive.
 ///
-/// A cursor is a position on some clock running from zero to `duration()`. `seek` moves it, and
-/// `sample` reports the trajectory at that position on the cursor's own clock: the sample's time,
-/// velocity and acceleration are all with respect to that clock. Seeking past `duration()`
-/// leaves the cursor equal to `std::default_sentinel`.
+/// A cursor is a position on a clock running from zero to `duration()`. `seek` moves it, and
+/// `sample` reports the trajectory at that position. The sample's time, velocity and acceleration
+/// are all with respect to the cursor's own clock. Seeking past `duration()` leaves the cursor
+/// equal to `std::default_sentinel`.
 ///
-/// `trajectory::cursor` models this on the trajectory's own clock. Cursors layered on top of
-/// another cursor, such as `time_scaled_cursor`, model it on a different one.
+/// `trajectory::cursor` models this on the trajectory's own clock. A cursor layered on another,
+/// such as `time_scaled_cursor`, models it on a different one.
 ///
-/// Consumers must only ever seek a cursor forward. A cursor whose clock maps onto its inner one
-/// through state that evolves with time, as a dynamically varying time scale would, cannot seek
-/// backward, so nothing that consumes cursors may depend on it.
+/// Consumers must only seek a cursor forward. A cursor whose clock depends on state that evolves
+/// with time, as a dynamically varying time scale would, cannot seek backward.
 ///
 template <typename C, typename Sample>
 concept sampling_cursor = std::copyable<C> && requires(C& c, const C& cc, Sample& into, std::chrono::duration<double> t) {
@@ -1021,9 +1020,9 @@ std::default_sentinel_t trajectory::sampled<S, C>::end() const noexcept {
 
 // Implementation of trajectory::sampled::iterator methods
 
-// Engaged once here and refilled in place from then on, disengaged only at exhaustion. This
-// once assigned a fresh optional per step, which cost three allocations per sample for storage
-// the iterator never stopped owning.
+// Engaged once here and refilled in place from then on, disengaged only at exhaustion. Assigning a
+// fresh optional per step would cost three allocations per sample, for storage the iterator never
+// stops owning.
 template <typename S, typename C>
 trajectory::sampled<S, C>::iterator::iterator(C cursor, S* sampler) : cursor_{std::move(cursor)}, sampler_{sampler} {
     current_.emplace();
