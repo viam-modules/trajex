@@ -105,7 +105,6 @@ namespace {
 // schema documented in capi.h.
 constexpr double k_default_colinearization_ratio = 0.0;
 constexpr double k_default_dedup_tolerance = 1e-5;
-constexpr double k_default_sampling_freq_hz = 100.0;
 
 bool dtype_is_valid(viam_trajex_dtype_t dtype) noexcept {
     switch (dtype) {
@@ -335,15 +334,15 @@ void reject_sampling_inputs(const viam_trajex_tensor_map& inputs) {
     }
 }
 
-// Sample a trajectory once per period over the requested duration, into a fresh output map.
+// Sample a trajectory once per period over the requested duration, into a fresh output map. The
+// rate has no default, as in the C++ layer, since the right rate depends on what consumes the
+// samples, and only the caller knows that.
 viam_trajex_tensor_map sample_trajectory(const viam::trajex::totg::trajectory& traj, const viam_trajex_tensor_map& options) {
     namespace totg = viam::trajex::totg;
 
-    auto sampling_freq = k_default_sampling_freq_hz;
-    if (const auto* xa = find_optional_tensor<viam::trajex::xvector<double>>(options, viam_trajex_totg_key_trajectory_sampling_freq_hz)) {
-        require_scalar(*xa, viam_trajex_totg_key_trajectory_sampling_freq_hz);
-        sampling_freq = (*xa)(0);
-    }
+    const auto& sampling_freq_xa = require_tensor<viam::trajex::xvector<double>>(options, viam_trajex_totg_key_trajectory_sampling_freq_hz);
+    require_scalar(sampling_freq_xa, viam_trajex_totg_key_trajectory_sampling_freq_hz);
+    const auto sampling_freq = sampling_freq_xa(0);
 
     std::optional<totg::trajectory::seconds> target_duration;
     if (const auto* xa = find_optional_tensor<viam::trajex::xvector<double>>(options, viam_trajex_totg_key_target_duration_sec)) {

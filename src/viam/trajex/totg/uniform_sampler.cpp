@@ -1,6 +1,7 @@
 #include <viam/trajex/totg/uniform_sampler.hpp>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <viam/trajex/totg/trajectory.hpp>
@@ -22,7 +23,11 @@ std::size_t uniform_sampler::calculate_quantized_samples(double duration_sec, do
 
     // Round up to ensure we slightly oversample, then add 1 to get at
     // least 2 samples (start and end).
-    return static_cast<std::size_t>(std::ceil(putative_samples) + 1);
+    const double samples = std::ceil(putative_samples) + 1;
+    if (!(samples < static_cast<double>(std::numeric_limits<std::size_t>::max()))) {
+        throw std::invalid_argument{"duration and frequency produce too many samples to count"};
+    }
+    return static_cast<std::size_t>(samples);
 }
 
 double uniform_sampler::calculate_quantized_dt(double duration_sec, double frequency_hz) {

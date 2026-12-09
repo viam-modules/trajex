@@ -40,6 +40,28 @@ class time_scaled_cursor {
     time_scaled_cursor(Inner inner, double rate);
 
     ///
+    /// Constructs a cursor traversing `inner` uniformly over a given duration.
+    ///
+    /// The duration is kept exactly as given, and the rate is derived from it, rather than the
+    /// other way around. A caller who computes the duration as a whole number of clock periods
+    /// can then seek to that same number of periods and land exactly on the inner cursor's end.
+    ///
+    /// That holds only if the seek time is computed exactly as the duration was, for example both
+    /// as `n / f`. Computing it as `n * (1 / f)` can round one ulp past the end, which seeks past
+    /// it, so a caller seeking by hand must use the same form, or let a sampler drive the cursor.
+    ///
+    /// A duration shorter than the inner cursor's by no more than floating-point rounding is
+    /// taken to mean full speed. The new cursor starts at time zero, with `inner` sought to its
+    /// own start.
+    ///
+    /// @param inner Cursor to traverse
+    /// @param duration Duration on this cursor's clock
+    /// @throws std::invalid_argument if `duration` is not finite, or is shorter than the inner
+    ///         cursor's duration by more than rounding, or if the inner duration is not positive
+    ///
+    time_scaled_cursor(Inner inner, trajectory::seconds duration);
+
+    ///
     /// Gets the current time on this cursor's clock.
     ///
     /// @return Current time
@@ -49,7 +71,8 @@ class time_scaled_cursor {
     ///
     /// Gets the duration on this cursor's clock.
     ///
-    /// @return Inner cursor's duration divided by the rate
+    /// @return The duration given at construction, or the inner cursor's duration divided by the
+    ///         rate given at construction
     ///
     trajectory::seconds duration() const noexcept;
 
@@ -105,8 +128,15 @@ class time_scaled_cursor {
     }
 
    private:
+    // How far above one a rate derived from a duration may come out and still be taken as one. A
+    // caller rounding its target to whole ticks may land up to four units of roundoff short of
+    // the inner duration, and the products and quotients between that and the rate add three
+    // more. Eight units covers both. Anything beyond it is a request to go faster, not rounding.
+    static constexpr double k_rate_rounding_allowance = 4.0 * std::numeric_limits<double>::epsilon();
+
     Inner inner_;
-    double rate_;
+    double rate_{0.0};
+    trajectory::seconds duration_{0.0};
     trajectory::seconds time_{0.0};
 };
 
@@ -115,6 +145,20 @@ time_scaled_cursor<Inner>::time_scaled_cursor(Inner inner, double rate) : inner_
     if (std::isnan(rate_) || rate_ <= 0.0 || rate_ > 1.0) {
         throw std::invalid_argument{"time_scaled_cursor: rate must be in (0, 1]"};
     }
+    duration_ = inner_.duration() / rate_;
+    inner_.seek(trajectory::seconds{0.0});
+}
+
+template <trajectory_details::sampling_cursor<struct trajectory::sample> Inner>
+time_scaled_cursor<Inner>::time_scaled_cursor(Inner inner, trajectory::seconds duration) : inner_{std::move(inner)}, duration_{duration} {
+    if (!std::isfinite(duration_.count())) {
+        throw std::invalid_argument{"time_scaled_cursor: duration must be finite"};
+    }
+    const double rate = inner_.duration() / duration_;
+    if (!(rate > 0.0) || rate > 1.0 + k_rate_rounding_allowance) {
+        throw std::invalid_argument{"time_scaled_cursor: duration must be no shorter than the inner cursor's, which must be positive"};
+    }
+    rate_ = std::min(rate, 1.0);
     inner_.seek(trajectory::seconds{0.0});
 }
 
@@ -125,7 +169,7 @@ trajectory::seconds time_scaled_cursor<Inner>::time() const noexcept {
 
 template <trajectory_details::sampling_cursor<struct trajectory::sample> Inner>
 trajectory::seconds time_scaled_cursor<Inner>::duration() const noexcept {
-    return inner_.duration() / rate_;
+    return duration_;
 }
 
 template <trajectory_details::sampling_cursor<struct trajectory::sample> Inner>
@@ -142,12 +186,12 @@ template <trajectory_details::sampling_cursor<struct trajectory::sample> Inner>
 time_scaled_cursor<Inner>& time_scaled_cursor<Inner>::seek(trajectory::seconds t) {
     time_ = t;
 
-    // Dividing the inner duration by the rate and multiplying back need not reproduce it, so the
+    // Multiplying this clock's duration by the rate need not reproduce the inner duration, so the
     // end of this clock is mapped onto the inner end explicitly. Going through the product could
     // land a hair past the inner end, where the inner cursor reads as exhausted, or a hair short of
     // it, where the final sample misses the endpoint. The same rounding can push an interior time
     // past the inner end, so interior times are clamped to it.
-    const auto end = duration();
+    const auto end = duration_;
     if (t > end) {
         inner_.seek(trajectory::seconds{std::numeric_limits<double>::infinity()});
     } else if (t == end) {

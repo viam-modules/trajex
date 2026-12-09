@@ -493,6 +493,7 @@ VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_waypoints_rads[];
 /// | `velocity_limits_rads_per_sec` | F64 | `[n_dof]` | Per-joint maximum velocity; defines DOF |
 /// | `acceleration_limits_rads_per_sec2` | F64 | `[n_dof]` | Per-joint maximum acceleration |
 /// | `path_tolerance_delta_rads` | F64 | `[1]` | Path-blending tolerance |
+/// | `trajectory_sampling_freq_hz` | F64 | `[1]` | Output sample rate in Hz |
 ///
 /// ## Optional inputs
 ///
@@ -502,7 +503,6 @@ VIAM_TRAJEX_CAPI_API extern const char viam_trajex_totg_key_waypoints_rads[];
 /// |-----|-------|-------|---------|---------|
 /// | `path_colinearization_ratio` | F64 | `[1]` | `0.0` (off) | Colinearization aggressiveness |
 /// | `waypoint_deduplication_tolerance_rads` | F64 | `[1]` | `1e-5` | Waypoints closer than this are merged |
-/// | `trajectory_sampling_freq_hz` | F64 | `[1]` | `100.0` | Output sample rate in Hz |
 /// | `tcp_max_linear_speed` | F64 | `[1]` | none | Cap on the TCP's speed; requires `chain` |
 ///
 /// `target_duration_sec` is rejected. Choosing one needs the trajectory's own duration, which only the trajectory
@@ -557,10 +557,6 @@ VIAM_TRAJEX_CAPI_API int viam_trajex_totg_generate(const viam_trajex_kinematics_
 /// computes a trajectory once, and `viam_trajex_totg_trajectory_duration_sec` reports its
 /// time-optimal duration. `viam_trajex_totg_trajectory_sample` can then sample it any number of
 /// times, at any rate and over any duration no shorter than its own.
-///
-/// Knowing the duration before sampling lets trajectories planned independently finish together.
-/// Sampled with the same `target_duration_sec` and sample rate, each gets the same number of
-/// samples, and they finish on the same tick.
 ///
 /// @{
 ///
@@ -632,10 +628,12 @@ VIAM_TRAJEX_CAPI_API void viam_trajex_totg_trajectory_duration_sec(const viam_tr
 ///
 /// Sample a trajectory once per period of a fixed clock, over a chosen duration.
 ///
-/// The duration is rounded up to a whole number of periods, `n = ceil(target_duration_sec *
-/// trajectory_sampling_freq_hz)`, and the trajectory is traversed uniformly at the speed that makes
-/// it last exactly `n` periods. The `n + 1` samples are one period apart, the first at time zero on
-/// the first waypoint and the last at `n` periods on the last waypoint. Velocities and accelerations
+/// The duration is rounded up to a whole number of periods, `n`, and the trajectory is traversed
+/// uniformly at the speed that makes it last exactly `n` periods. A duration within floating-point
+/// rounding of a whole number of periods counts as that number, so 1.1 seconds at 100 Hz is 110
+/// periods, and a target within rounding below the trajectory's own duration counts as that
+/// duration. The `n + 1` samples are one period apart, the first at time zero on the first waypoint
+/// and the last at exactly `n` periods on the last waypoint. Velocities and accelerations
 /// are those of the traversal as sampled, so they agree with the configurations played one per
 /// period. A uniform slowdown keeps every joint velocity, joint acceleration and TCP speed limit the
 /// trajectory satisfies.
@@ -646,14 +644,16 @@ VIAM_TRAJEX_CAPI_API void viam_trajex_totg_trajectory_duration_sec(const viam_tr
 ///
 /// On success, any prior contents of `outputs` are replaced. On failure, `outputs` is left unchanged.
 ///
-/// ## Optional inputs
+/// ## Required inputs
 ///
-/// The sample rate defaults to the same value as for `viam_trajex_totg_generate`, so a trajectory sampled with no
-/// options matches what `viam_trajex_totg_generate` would have produced from the same inputs.
+/// | Key | Dtype | Shape | Meaning |
+/// |-----|-------|-------|---------|
+/// | `trajectory_sampling_freq_hz` | F64 | `[1]` | Output sample rate in Hz |
+///
+/// ## Optional inputs
 ///
 /// | Key | Dtype | Shape | Default | Meaning |
 /// |-----|-------|-------|---------|---------|
-/// | `trajectory_sampling_freq_hz` | F64 | `[1]` | `100.0` | Sample rate in Hz |
 /// | `target_duration_sec` | F64 | `[1]` | the trajectory's | Duration to traverse in; not shorter than the trajectory's |
 ///
 /// ## Outputs

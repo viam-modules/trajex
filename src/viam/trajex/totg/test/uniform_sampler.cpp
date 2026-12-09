@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
 
 #include <viam/trajex/totg/trajectory.hpp>
 #include <viam/trajex/totg/uniform_sampler.hpp>
@@ -405,6 +406,12 @@ BOOST_AUTO_TEST_CASE(advance_and_next_agree) {
     }
 
     BOOST_CHECK(!advance_sampler.advance(advance_cursor));
+}
+
+BOOST_AUTO_TEST_CASE(rejects_a_sample_count_beyond_size_t) {
+    using namespace viam::trajex::totg;
+
+    BOOST_CHECK_THROW(static_cast<void>(uniform_sampler::calculate_quantized_samples(1e300, 100.0)), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

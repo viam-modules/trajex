@@ -109,6 +109,14 @@ void populate_simple_totg_inputs(viam_trajex_tensor_map_t* inputs) {
     BOOST_TEST_REQUIRE(viam_trajex_tensor_map_insert_scalar_f64(inputs, viam_trajex_totg_key_path_tolerance_delta_rads, 0.01) == 0);
 }
 
+// viam_trajex_totg_generate requires a sample rate, and viam_trajex_totg_trajectory_create refuses
+// one, so tests that generate add it to the shared inputs separately, after creating any handle
+// from them.
+void insert_sampling_rate(viam_trajex_tensor_map_t* inputs, double frequency_hz = 100.0) {
+    BOOST_TEST_REQUIRE(viam_trajex_tensor_map_insert_scalar_f64(inputs, viam_trajex_totg_key_trajectory_sampling_freq_hz, frequency_hz) ==
+                       0);
+}
+
 // RAII handle for viam_trajex_totg_streaming_session_t.
 struct streaming_session_deleter {
     void operator()(viam_trajex_totg_streaming_session_t* p) const noexcept {
@@ -426,6 +434,7 @@ BOOST_AUTO_TEST_CASE(totg_generate_basic_sanity) {
     const auto inputs = make_map();
     const auto outputs = make_map();
     populate_simple_totg_inputs(inputs.get());
+    insert_sampling_rate(inputs.get());
 
     const auto result = run_totg(inputs.get(), outputs.get());
     BOOST_TEST_REQUIRE(result.status == 0);
@@ -790,6 +799,7 @@ BOOST_AUTO_TEST_CASE(totg_generate_respects_a_tcp_cap) {
     const auto chain = make_planar_2link_chain();
     const auto inputs = make_map();
     populate_tcp_bound_inputs(inputs.get());
+    insert_sampling_rate(inputs.get());
     BOOST_TEST_REQUIRE(viam_trajex_tensor_map_insert_scalar_f64(inputs.get(), viam_trajex_totg_key_tcp_max_linear_speed, k_tcp_cap) == 0);
 
     const auto outputs = make_map();
@@ -838,6 +848,7 @@ BOOST_AUTO_TEST_CASE(totg_generate_with_a_chain_and_no_cap_is_uncapped) {
     const auto chain = make_planar_2link_chain();
     const auto inputs = make_map();
     populate_tcp_bound_inputs(inputs.get());
+    insert_sampling_rate(inputs.get());
 
     const auto with_chain = make_map();
     BOOST_TEST_REQUIRE(run_totg(inputs.get(), with_chain.get(), chain.get()).status == 0);
@@ -973,13 +984,13 @@ std::vector<double> sample_times(const viam_trajex_tensor_map_t* outputs) {
 BOOST_AUTO_TEST_CASE(trajectory_sample_matches_generate) {
     const auto inputs = make_map();
     populate_simple_totg_inputs(inputs.get());
+    const auto trajectory = make_trajectory(inputs.get());
 
+    // Generated and sampled at the same rate, the two should match exactly.
+    insert_sampling_rate(inputs.get(), 100.0);
     const auto generated = make_map();
     BOOST_TEST_REQUIRE(run_totg(inputs.get(), generated.get()).status == 0);
 
-    // viam_trajex_totg_generate samples at 100 Hz by default, so a handle sampled at that rate
-    // should match it exactly.
-    const auto trajectory = make_trajectory(inputs.get());
     const auto options = make_sampling_options(100.0);
     const auto sampled = make_map();
     BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), options.get(), sampled.get()).status == 0);
@@ -1085,19 +1096,23 @@ BOOST_AUTO_TEST_CASE(trajectory_create_rejects_sampling_inputs) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(trajectory_sample_defaults_its_rate_as_generate_does) {
-    // Neither call is given a rate, so both must fall back to the same default.
+BOOST_AUTO_TEST_CASE(generate_and_trajectory_sample_require_a_rate) {
     const auto inputs = make_map();
     populate_simple_totg_inputs(inputs.get());
+
     const auto generated = make_map();
-    BOOST_TEST_REQUIRE(run_totg(inputs.get(), generated.get()).status == 0);
+    const auto generate_result = run_totg(inputs.get(), generated.get());
+    BOOST_TEST(generate_result.status == -1);
+    BOOST_TEST_REQUIRE(generate_result.error);
+    BOOST_TEST(std::string(generate_result.error.get()).find(viam_trajex_totg_key_trajectory_sampling_freq_hz) != std::string::npos);
 
     const auto trajectory = make_trajectory(inputs.get());
     const auto options = make_map();
     const auto sampled = make_map();
-    BOOST_TEST_REQUIRE(sample_trajectory(trajectory.get(), options.get(), sampled.get()).status == 0);
-
-    BOOST_TEST(sample_times(sampled.get()) == sample_times(generated.get()), boost::test_tools::per_element());
+    const auto sample_result = sample_trajectory(trajectory.get(), options.get(), sampled.get());
+    BOOST_TEST(sample_result.status == -1);
+    BOOST_TEST_REQUIRE(sample_result.error);
+    BOOST_TEST(std::string(sample_result.error.get()).find(viam_trajex_totg_key_trajectory_sampling_freq_hz) != std::string::npos);
 }
 
 BOOST_AUTO_TEST_CASE(trajectory_sample_rejects_a_target_shorter_than_the_trajectory) {
@@ -1161,4 +1176,55 @@ BOOST_AUTO_TEST_CASE(trajectory_with_kinematics_respects_a_tcp_cap_and_slows_und
     const double stretched_peak = peak_tcp_speed(chain.get(), stretched_outputs.get());
     BOOST_TEST(stretched_peak <= rate * k_tcp_cap * (1.0 + 1e-3));
     BOOST_TEST(stretched_peak > rate * k_tcp_cap * 0.99);
+}
+
+BOOST_AUTO_TEST_CASE(generate_samples_on_a_fixed_clock) {
+    // Checked directly, rather than against the trajectory handle that generate is built on. The
+    // handle is used here only to learn the trajectory's duration.
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+    const auto trajectory = make_trajectory(inputs.get());
+
+    constexpr double k_period = 1.0 / 100.0;
+    insert_sampling_rate(inputs.get(), 1.0 / k_period);
+    const auto outputs = make_map();
+    BOOST_TEST_REQUIRE(run_totg(inputs.get(), outputs.get()).status == 0);
+
+    const auto ticks = static_cast<std::size_t>(std::ceil(duration_of(trajectory.get()) / k_period));
+
+    const auto times = sample_times(outputs.get());
+    BOOST_TEST_REQUIRE(times.size() == ticks + 1);
+    for (std::size_t k = 0; k < times.size(); ++k) {
+        BOOST_TEST(std::abs(times[k] - (static_cast<double>(k) * k_period)) < 1e-12);
+    }
+
+    const auto configurations = view_required(outputs.get(), viam_trajex_totg_key_configurations_rads);
+    const auto velocities = view_required(outputs.get(), viam_trajex_totg_key_velocities_rads_per_sec);
+    const auto* q = static_cast<const double*>(configurations.data);
+    const auto* v = static_cast<const double*>(velocities.data);
+    BOOST_TEST(q[0] == 0.0);
+    BOOST_TEST(q[1] == 0.0);
+    BOOST_TEST(q[(ticks * 2) + 0] == 2.0);
+    BOOST_TEST(q[(ticks * 2) + 1] == 1.0);
+
+    // Played one per period, the positions are samples of a motion whose acceleration is within the
+    // unit limit, so a central difference is within `k_period / 2` of the reported velocity. We
+    // allow twice that.
+    for (std::size_t k = 1; k < ticks; ++k) {
+        for (std::size_t i = 0; i < 2; ++i) {
+            const double central = (q[((k + 1) * 2) + i] - q[((k - 1) * 2) + i]) / (2.0 * k_period);
+            BOOST_TEST(std::abs(central - v[(k * 2) + i]) <= k_period * 1.01);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(trajectory_sample_rejects_null_options) {
+    const auto inputs = make_map();
+    populate_simple_totg_inputs(inputs.get());
+    const auto trajectory = make_trajectory(inputs.get());
+
+    const auto outputs = make_map();
+    const auto result = sample_trajectory(trajectory.get(), nullptr, outputs.get());
+    BOOST_TEST(result.status == -1);
+    BOOST_TEST(static_cast<bool>(result.error));
 }

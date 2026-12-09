@@ -20,10 +20,7 @@ import (
 
 // Trajectory is a Go-owned handle to a trajectory that has been computed but
 // not yet sampled. Its time-optimal duration is available before sampling,
-// and it can be sampled any number of times. Trajectories planned for
-// different arms can be made to finish together by sampling each with the
-// same KeyTargetDurationSec and KeyTrajectorySamplingFreqHz, which gives them
-// the same number of samples.
+// and it can be sampled any number of times.
 //
 // Close must be called (typically via defer) to release the underlying C
 // resource.
@@ -87,25 +84,30 @@ func (t *Trajectory) Close() {
 	t.handle = nil
 }
 
-// DurationSec returns the trajectory's time-optimal duration in seconds.
+// DurationSec returns the trajectory's time-optimal duration in seconds, or an
+// error if the trajectory has been closed.
 //
 // It is a float64 rather than a time.Duration so that it can be passed back as
 // KeyTargetDurationSec exactly. Truncating it to whole nanoseconds would yield
 // a target slightly shorter than the trajectory, which Sample rejects.
-func (t *Trajectory) DurationSec() float64 {
+func (t *Trajectory) DurationSec() (float64, error) {
+	if t == nil || t.handle == nil {
+		return 0, errors.New("trajex/totg: DurationSec called on a closed Trajectory")
+	}
 	var out C.double
 	C.viam_trajex_totg_trajectory_duration_sec(t.handle, &out)
-	return float64(out)
+	return float64(out), nil
 }
 
 // Sample samples the trajectory once per period of a fixed clock, writing the
 // samples into outputs under the same keys Generate produces. The options map
-// may carry KeyTrajectorySamplingFreqHz, which defaults to the rate Generate
-// uses. It may also carry KeyTargetDurationSec, in seconds, to traverse the
-// trajectory more slowly than its time-optimal duration. That duration is
-// rounded up to a whole number of periods. The first sample lands on the first
-// waypoint and the last on the last, and velocities and accelerations describe
-// the motion as sampled. See the trajex C ABI header for the details.
+// must carry KeyTrajectorySamplingFreqHz, which has no default. It may also
+// carry KeyTargetDurationSec, in seconds, to
+// traverse the trajectory more slowly than its time-optimal duration. That
+// duration is rounded up to a whole number of periods. The first sample lands
+// on the first waypoint and the last on the last, and velocities and
+// accelerations describe the motion as sampled. See the trajex C ABI header
+// for the details.
 //
 // On failure, outputs is left unchanged. Sample honors ctx as Generate does.
 func (t *Trajectory) Sample(ctx context.Context, options, outputs *trajex.TensorMap) error {

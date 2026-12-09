@@ -41,6 +41,14 @@ func newTrajectory(t *testing.T, waypoints []float64) *totg.Trajectory {
 	return traj
 }
 
+// durationSec returns traj's duration, failing the test if it cannot be read.
+func durationSec(t *testing.T, traj *totg.Trajectory) float64 {
+	t.Helper()
+	d, err := traj.DurationSec()
+	test.That(t, err, test.ShouldBeNil)
+	return d
+}
+
 // sampleTimes samples traj at frequencyHz, over targetSec when it is positive,
 // and returns the sample times.
 func sampleTimes(t *testing.T, traj *totg.Trajectory, frequencyHz, targetSec float64) []float64 {
@@ -87,10 +95,10 @@ func TestTrajectoriesSampledToACommonDurationFinishTogether(t *testing.T) {
 	defer long.Close()
 	short := newTrajectory(t, shortWaypoints)
 	defer short.Close()
-	test.That(t, short.DurationSec(), test.ShouldBeLessThan, long.DurationSec())
+	test.That(t, durationSec(t, short), test.ShouldBeLessThan, durationSec(t, long))
 
 	const frequencyHz = 100.0
-	target := math.Max(long.DurationSec(), short.DurationSec())
+	target := math.Max(durationSec(t, long), durationSec(t, short))
 	longTimes := sampleTimes(t, long, frequencyHz, target)
 	shortTimes := sampleTimes(t, short, frequencyHz, target)
 
@@ -124,7 +132,7 @@ func TestTrajectorySampleRejectsATargetShorterThanTheTrajectory(t *testing.T) {
 	test.That(t, err, test.ShouldBeNil)
 	defer opts.Close()
 	test.That(t, opts.InsertScalarFloat64(totg.KeyTrajectorySamplingFreqHz, 100.0), test.ShouldBeNil)
-	test.That(t, opts.InsertScalarFloat64(totg.KeyTargetDurationSec, traj.DurationSec()/2), test.ShouldBeNil)
+	test.That(t, opts.InsertScalarFloat64(totg.KeyTargetDurationSec, durationSec(t, traj)/2), test.ShouldBeNil)
 
 	out, err := trajex.NewTensorMap()
 	test.That(t, err, test.ShouldBeNil)
@@ -150,4 +158,38 @@ func TestTrajectoryCloseIsIdempotent(t *testing.T) {
 
 	var nilTrajectory *totg.Trajectory
 	nilTrajectory.Close()
+}
+
+func TestTrajectoryDurationSecAfterCloseIsAnError(t *testing.T) {
+	traj := newTrajectory(t, longWaypoints)
+	traj.Close()
+	_, err := traj.DurationSec()
+	test.That(t, err, test.ShouldNotBeNil)
+
+	var nilTrajectory *totg.Trajectory
+	_, err = nilTrajectory.DurationSec()
+	test.That(t, err, test.ShouldNotBeNil)
+}
+
+func TestGenerateAndSampleRequireARate(t *testing.T) {
+	in := buildTrajectoryInputs(t, longWaypoints)
+	defer in.Close()
+	generated, err := trajex.NewTensorMap()
+	test.That(t, err, test.ShouldBeNil)
+	defer generated.Close()
+	err = totg.Generate(context.Background(), in, generated)
+	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, strings.Contains(err.Error(), totg.KeyTrajectorySamplingFreqHz), test.ShouldBeTrue)
+
+	traj := newTrajectory(t, longWaypoints)
+	defer traj.Close()
+	opts, err := trajex.NewTensorMap()
+	test.That(t, err, test.ShouldBeNil)
+	defer opts.Close()
+	sampled, err := trajex.NewTensorMap()
+	test.That(t, err, test.ShouldBeNil)
+	defer sampled.Close()
+	err = traj.Sample(context.Background(), opts, sampled)
+	test.That(t, err, test.ShouldNotBeNil)
+	test.That(t, strings.Contains(err.Error(), totg.KeyTrajectorySamplingFreqHz), test.ShouldBeTrue)
 }

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include <viam/trajex/totg/clocked_sampling.hpp>
@@ -35,6 +36,22 @@ trajectory build_time_optimal_trajectory(const xmatrix<>& waypoints) {
 
 trajectory build_time_optimal_trajectory() {
     return build_time_optimal_trajectory(xmatrix<>{{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.5}});
+}
+
+// A rest-to-rest move of one joint, for tests that need a trajectory shorter than some bound.
+trajectory build_single_joint_move(double distance) {
+    return build_time_optimal_trajectory(xmatrix<>{{0.0, 0.0, 0.0}, {distance, 0.0, 0.0}});
+}
+
+// Trajectories with many unrelated durations, for properties that depend on how a particular
+// duration happens to round.
+std::vector<trajectory> build_trajectories_of_assorted_durations() {
+    std::vector<trajectory> trajectories;
+    for (std::size_t k = 0; k != 40; ++k) {
+        const double d = 0.1 + (0.0973 * static_cast<double>(k));
+        trajectories.push_back(build_time_optimal_trajectory(xmatrix<>{{0.0, 0.0, 0.0}, {d, 0.0, 0.0}, {d, 0.5 * d, 0.25 * d}}));
+    }
+    return trajectories;
 }
 
 // Target durations as multiples of the trajectory's own, from full speed to a deep slowdown.
@@ -221,6 +238,158 @@ BOOST_AUTO_TEST_CASE(rejects_invalid_requests) {
     for (const double rate : {0.0, -0.5, 1.5, std::numeric_limits<double>::quiet_NaN()}) {
         BOOST_TEST_CONTEXT("rate " << rate) {
             BOOST_CHECK_THROW((time_scaled_cursor<>{traj.create_cursor(), rate}), std::invalid_argument);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(rejects_a_target_with_more_ticks_than_can_be_counted) {
+    const trajectory traj = build_time_optimal_trajectory();
+    BOOST_CHECK_THROW(clocked_sampling_for(traj, hertz{k_frequency}, trajectory::seconds{1e300}), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(round_targets_get_the_tick_count_they_name) {
+    // For each of these targets, `D * f` lands a rounding error above a whole number, such as
+    // 110.00000000000001 for 1.1 s at 100 Hz, and must not round up to an extra tick.
+    const trajectory traj = build_single_joint_move(1e-3);
+    BOOST_REQUIRE_LT(traj.duration().count(), 0.07);
+
+    for (const auto& [target, ticks] : std::array<std::pair<double, std::size_t>, 3>{{{0.07, 7}, {1.1, 110}, {2.2, 220}}}) {
+        BOOST_TEST_CONTEXT("target " << target) {
+            const auto sampling = clocked_sampling_for(traj, hertz{k_frequency}, trajectory::seconds{target});
+            BOOST_CHECK_EQUAL(sampling.sampler.remaining(), ticks + 1);
+        }
+    }
+
+    // A target genuinely past a whole number of ticks still rounds up.
+    const auto past = clocked_sampling_for(traj, hertz{k_frequency}, trajectory::seconds{1.1 + 1e-9});
+    BOOST_CHECK_EQUAL(past.sampler.remaining(), 112U);
+}
+
+BOOST_AUTO_TEST_CASE(a_target_a_rounding_error_short_of_the_trajectory_is_its_duration) {
+    const trajectory traj = build_time_optimal_trajectory();
+    const auto full = clocked_sampling_for(traj, hertz{k_frequency});
+
+    const auto barely_short = trajectory::seconds{std::nextafter(traj.duration().count(), 0.0)};
+    const auto sampling = clocked_sampling_for(traj, hertz{k_frequency}, barely_short);
+    BOOST_CHECK_EQUAL(sampling.sampler.remaining(), full.sampler.remaining());
+
+    BOOST_CHECK_THROW(clocked_sampling_for(traj, hertz{k_frequency}, traj.duration() * (1.0 - 1e-9)), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(the_last_tick_is_exactly_whole_ticks_from_the_start) {
+    // The last sample's time must be exactly `n / f`, so that trajectories sampled to a common
+    // target end on bitwise-equal times, and so that a caller seeking the cursor to its last tick
+    // reaches the trajectory's end rather than running off it.
+    for (const auto& traj : build_trajectories_of_assorted_durations()) {
+        for (const auto target : {traj.duration(), std::max(traj.duration(), trajectory::seconds{2.5000001})}) {
+            BOOST_TEST_CONTEXT("duration " << traj.duration().count() << ", target " << target.count()) {
+                auto sampling = clocked_sampling_for(traj, hertz{k_frequency}, target);
+                const double last_tick = static_cast<double>(sampling.sampler.remaining() - 1) / k_frequency;
+
+                double last_time = -1.0;
+                for (const auto& s : sampling.samples()) {
+                    last_time = s.time.count();
+                }
+                BOOST_CHECK_EQUAL(last_time, last_tick);
+
+                sampling.cursor.seek(trajectory::seconds{last_tick});
+                BOOST_REQUIRE(sampling.cursor != std::default_sentinel);
+                BOOST_CHECK_EQUAL(sampling.cursor.inner().time().count(), traj.duration().count());
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(seeking_just_short_of_the_end_stays_on_the_trajectory) {
+    // A time just short of the end can map past the inner cursor's end after rounding, and must be
+    // held to it rather than run off.
+    for (const auto& traj : build_trajectories_of_assorted_durations()) {
+        BOOST_TEST_CONTEXT("duration " << traj.duration().count()) {
+            auto sampling = clocked_sampling_for(traj, hertz{k_frequency});
+            sampling.cursor.seek(trajectory::seconds{std::nextafter(sampling.cursor.duration().count(), 0.0)});
+            BOOST_REQUIRE(sampling.cursor != std::default_sentinel);
+            BOOST_CHECK_LE(sampling.cursor.inner().time().count(), traj.duration().count());
+            BOOST_CHECK_NO_THROW(sampling.cursor.sample());
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(default_target_is_the_trajectory_at_full_speed) {
+    const trajectory traj = build_time_optimal_trajectory();
+    const double period = 1.0 / k_frequency;
+    const auto sampling = clocked_sampling_for(traj, hertz{k_frequency});
+
+    const double end = static_cast<double>(sampling.sampler.remaining() - 1) * period;
+    BOOST_CHECK_GE(end, traj.duration().count() * (1.0 - 1e-12));
+    BOOST_CHECK_LT(end, traj.duration().count() + period);
+    BOOST_CHECK_LE(sampling.cursor.rate(), 1.0);
+    BOOST_CHECK_GT(sampling.cursor.rate(), 1.0 - (period / traj.duration().count()));
+}
+
+BOOST_AUTO_TEST_CASE(a_trajectory_shorter_than_a_period_takes_one_tick) {
+    // A slow clock rather than a tiny move, since TOTG itself fails on moves much smaller than this.
+    constexpr double k_slow_frequency = 10.0;
+    const trajectory traj = build_single_joint_move(1e-3);
+    BOOST_REQUIRE_LT(traj.duration().count(), 1.0 / k_slow_frequency);
+
+    std::vector<struct trajectory::sample> samples;
+    for (const auto& s : clocked_sampling_for(traj, hertz{k_slow_frequency}).samples()) {
+        samples.push_back(s);
+    }
+    BOOST_REQUIRE_EQUAL(samples.size(), 2U);
+    BOOST_CHECK_EQUAL(samples[0].time.count(), 0.0);
+    BOOST_CHECK_SMALL(samples[1].time.count() - (1.0 / k_slow_frequency), 1e-15);
+    BOOST_CHECK_EQUAL(samples[0].configuration(0), 0.0);
+    BOOST_CHECK_EQUAL(samples[1].configuration(0), 1e-3);
+}
+
+BOOST_AUTO_TEST_CASE(nested_time_scaled_cursors_compose_their_rates) {
+    const trajectory traj = build_time_optimal_trajectory();
+    time_scaled_cursor<time_scaled_cursor<>> nested{time_scaled_cursor<>{traj.create_cursor(), 0.8}, 0.5};
+    time_scaled_cursor<> flat{traj.create_cursor(), 0.4};
+    BOOST_CHECK_CLOSE(nested.duration().count(), flat.duration().count(), 1e-10);
+
+    const std::size_t steps = 50;
+    for (std::size_t k = 0; k < steps; ++k) {
+        const auto t = flat.duration() * (static_cast<double>(k) / static_cast<double>(steps));
+        nested.seek(t);
+        flat.seek(t);
+        const auto got = nested.sample();
+        const auto expected = flat.sample();
+
+        BOOST_CHECK_EQUAL(got.time.count(), t.count());
+        for (std::size_t i = 0; i != expected.configuration.size(); ++i) {
+            BOOST_CHECK_SMALL(got.configuration(i) - expected.configuration(i), 1e-12);
+            BOOST_CHECK_SMALL(got.velocity(i) - expected.velocity(i), 1e-12);
+            BOOST_CHECK_SMALL(got.acceleration(i) - expected.acceleration(i), 1e-12);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(end_ticks_respect_limits_with_the_ends_held) {
+    // A clocked arm holds the first pose before the first tick and the last pose after the last, so
+    // the second differences at the end ticks are taken against those held poses. The trajectory is
+    // at rest at both ends, so holding them keeps velocity continuous and the bound still applies.
+    const trajectory traj = build_time_optimal_trajectory();
+    const double period = 1.0 / k_frequency;
+
+    for (const double stretch : k_stretches) {
+        BOOST_TEST_CONTEXT("stretch " << stretch) {
+            const auto sampling = clocked_sampling_for(traj, hertz{k_frequency}, traj.duration() * stretch);
+            const double acceleration_bound = sampling.cursor.rate() * sampling.cursor.rate() * 1.01;
+
+            std::vector<struct trajectory::sample> samples;
+            for (const auto& s : sampling.samples()) {
+                samples.push_back(s);
+            }
+            const auto& first = samples.front().configuration;
+            const auto& second = samples[1].configuration;
+            const auto& penultimate = samples[samples.size() - 2].configuration;
+            const auto& last = samples.back().configuration;
+            for (std::size_t i = 0; i != first.size(); ++i) {
+                BOOST_CHECK_LE(std::abs((second(i) - first(i)) / (period * period)), acceleration_bound);
+                BOOST_CHECK_LE(std::abs((penultimate(i) - last(i)) / (period * period)), acceleration_bound);
+            }
         }
     }
 }
