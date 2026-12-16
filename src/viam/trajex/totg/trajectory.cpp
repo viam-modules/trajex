@@ -25,6 +25,7 @@
 #endif
 
 #include <viam/trajex/totg/path.hpp>
+#include <viam/trajex/totg/private/hinted_partition_point.hpp>
 #include <viam/trajex/totg/private/phase_plane_slope.hpp>
 #include <viam/trajex/totg/uniform_sampler.hpp>
 #include <viam/trajex/types/arc_length.hpp>
@@ -2513,72 +2514,15 @@ trajectory::cursor& trajectory::cursor::seek(seconds t) {
 
     assert(time_hint_ != traj_->get_integration_points().end());
 
-    // Maintain a hint iterator pointing to the integration point at or before current time.
-    // This provides O(1) amortized performance for sequential time queries (the common case
-    // during sampling) by checking nearby integration points before falling back to binary
-    // search for large time jumps.
-    //
-    // Strategy:
-    // 1. Check if current hint is still valid (small forward step within same interval)
-    // 2. Check adjacent intervals (common during uniform sampling)
-    // 3. Binary search for large jumps (rare, but handles arbitrary seeks)
-    //
-    // TODO(RSDK-12770): Optimize hint update by detecting seek direction (forward vs backward from current
-    // position). We can skip checks that won't work based on direction, simplifying logic and
-    // potentially improving performance for directional sequential access patterns.
-
+    // The hint is the integration point at or before the current time, which starts the interval
+    // we interpolate in. That is the last point with `time <= t`, one before the partition point
+    // of that predicate. Searching from the point after the hint makes a seek that stays in the
+    // current interval, or moves into either neighbour, cost a constant number of comparisons, which
+    // is the common case during sampling. A point before the first one is clamped to it.
     const auto& points = traj_->get_integration_points();
-
-    // Fast path: Check if current hint is still valid
-    if (time_hint_ != points.end() && time_hint_->time <= t) {
-        auto next_hint = time_hint_;
-        ++next_hint;
-        if (next_hint == points.end() || t < next_hint->time) {
-            // Hint is still valid, O(1)
-            update_path_cursor_position_(t);
-            return *this;
-        }
-    }
-
-    // Check forward by one (common in sequential forward sampling)
-    if (time_hint_ != points.end()) {
-        auto next_hint = time_hint_;
-        ++next_hint;
-        if (next_hint != points.end() && next_hint->time <= t) {
-            auto next_next = next_hint;
-            ++next_next;
-            if (next_next == points.end() || t < next_next->time) {
-                time_hint_ = next_hint;
-                update_path_cursor_position_(t);
-                return *this;
-            }
-        }
-    }
-
-    // Check backward by one (common in backward integration)
-    if (time_hint_ != points.begin()) {
-        auto prev_hint = time_hint_;
-        --prev_hint;
-        if (prev_hint->time <= t && t < time_hint_->time) {
-            time_hint_ = prev_hint;
-            update_path_cursor_position_(t);
-            return *this;
-        }
-    }
-
-    // Large jump - use binary search (O(log n))
-    // Find first point with time > t (upper_bound)
-    auto it =
-        std::upper_bound(points.begin(), points.end(), t, [](seconds value, const integration_point& point) { return value < point.time; });
-
-    // The point before upper_bound contains our time
-    if (it == points.begin()) {
-        // At or before first point
-        time_hint_ = points.begin();
-    } else {
-        --it;
-        time_hint_ = it;
-    }
+    const auto after_t =
+        hinted_partition_point(points, std::next(time_hint_), [t](seconds time) { return time <= t; }, &integration_point::time);
+    time_hint_ = (after_t == points.begin()) ? after_t : std::prev(after_t);
 
     update_path_cursor_position_(t);
     return *this;

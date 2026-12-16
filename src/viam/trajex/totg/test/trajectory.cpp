@@ -1,6 +1,7 @@
 // Trajectory tests: generation and queries
 // Extracted from test.cpp lines 1563-1753
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -696,6 +697,45 @@ BOOST_AUTO_TEST_CASE(cursor_seek_large_jump) {
     cursor.seek(trajectory::seconds{1.5});
     auto s3 = cursor.sample();
     BOOST_CHECK_CLOSE(s3.configuration(0), 1.5, 0.001);
+}
+
+// The tests above move at constant velocity, where interpolating from the wrong integration point
+// lands on the same line and gives the right answer anyway. Here every interval has its own
+// parabola, alternating s_ddot between +1 and -1, so a seek that resolves to the wrong interval
+// reads the wrong position. The seeks stay in an interval, step to each neighbour, land exactly on
+// integration points and the ends, and jump both ways.
+BOOST_AUTO_TEST_CASE(cursor_seek_resolves_the_interval_containing_the_time) {
+    constexpr int k_intervals = 6;
+
+    // With s_dot starting at zero and s_ddot alternating, s_dot alternates 0, 1, 0, ... at the
+    // integration points and every interval advances s by one half.
+    const auto expected_s = [](double t) {
+        const double whole = std::min(std::floor(t), static_cast<double>(k_intervals - 1));
+        const double u = t - whole;
+        const bool accelerating = (static_cast<int>(whole) % 2) == 0;
+        return (whole / 2.0) + (accelerating ? 0.5 * u * u : u - (0.5 * u * u));
+    };
+
+    xmatrix<> waypoints = xmatrix<>::from_shape({2, 1});
+    waypoints(0, 0) = 0.0;
+    waypoints(1, 0) = k_intervals / 2.0;
+    path p = path::create(waypoints);
+
+    std::vector<trajectory::integration_point> points;
+    for (int i = 0; i <= k_intervals; ++i) {
+        const bool accelerating = (i % 2) == 0;
+        points.push_back({.time = trajectory::seconds{static_cast<double>(i)},
+                          .s = arc_length{i / 2.0},
+                          .s_dot = arc_velocity{accelerating ? 0.0 : 1.0},
+                          .s_ddot = arc_acceleration{accelerating ? 1.0 : -1.0}});
+    }
+    const trajectory traj = create_trajectory_with_integration_points(std::move(p), std::move(points));
+
+    auto cursor = traj.create_cursor();
+    for (const double t : {0.5, 0.7, 0.3, 1.5, 0.8, 4.5, 1.25, 2.0, 1.0, 6.0, 5.5, 0.0, 3.75, 3.0, 2.999}) {
+        cursor.seek(trajectory::seconds{t});
+        BOOST_CHECK_SMALL(cursor.sample().configuration(0) - expected_s(t), 1e-12);
+    }
 }
 
 // Circular blend trajectory test
