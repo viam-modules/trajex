@@ -929,6 +929,14 @@ path::basic_cursor<D>::basic_cursor(const class path* p, arc_length s)
 }
 
 template <path::cursor_direction D>
+path::basic_cursor<D>::basic_cursor(const class path* p, arc_length s, path::const_iterator hint) noexcept
+    : path_{p}, position_{s}, hint_{hint} {
+    if (*this != end()) {
+        update_hint_();
+    }
+}
+
+template <path::cursor_direction D>
 const path& path::basic_cursor<D>::path() const noexcept {
     return *path_;
 }
@@ -965,7 +973,11 @@ path::basic_cursor<D>& path::basic_cursor<D>::seek(arc_length s) noexcept {
 
 template <path::cursor_direction D>
 path::basic_cursor<D>& path::basic_cursor<D>::seek_by(arc_length delta) noexcept {
-    return seek(position_ + delta);
+    if constexpr (D == cursor_direction::k_forward) {
+        return seek(position_ + delta);
+    } else {
+        return seek(position_ - delta);
+    }
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Must be non-static for consistent cursor API
@@ -1043,6 +1055,18 @@ auto path::basic_cursor<D>::enrich() const -> rich {
     return rich{*this};
 }
 
+// The hint we hand over is this direction's segment, which is the other direction's too except on a
+// boundary, where the other one is its neighbour. Either way its search ends within a step.
+template <path::cursor_direction D>
+auto path::basic_cursor<D>::flip() const -> flipped {
+    return flipped{path_, position_, hint_};
+}
+
+template <path::cursor_direction D>
+auto path::basic_cursor<D>::rich::flip() const -> typename flipped::rich {
+    return typename flipped::rich{basic_cursor::flip()};
+}
+
 template <path::cursor_direction D>
 path::basic_cursor<D>::rich::rich(basic_cursor c) : basic_cursor{std::move(c)} {
     // Size all three once, here, so that no accessor ever allocates. A rich cursor on a path
@@ -1080,9 +1104,16 @@ auto path::basic_cursor<D>::rich::seek(arc_length s) noexcept -> rich& {
     return *this;
 }
 
+// Which way a delta moves depends on the direction, which the plain cursor's seek_by already knows,
+// so we defer to it rather than restate the rule here.
 template <path::cursor_direction D>
 auto path::basic_cursor<D>::rich::seek_by(arc_length delta) noexcept -> rich& {
-    return this->rich::seek(this->position() + delta);
+    const auto before = this->position();
+    basic_cursor::seek_by(delta);
+    if (this->position() != before) {
+        invalidate_();
+    }
+    return *this;
 }
 
 // A throwing fill leaves the bit clear, so a query that failed is not later mistaken for one that
@@ -1153,18 +1184,28 @@ template <path::cursor_direction D>
 void path::basic_cursor<D>::update_hint_() noexcept {
     // The hint is the segment containing the current position: the last one starting at or before it,
     // one before the partition point of `start <= position`. A position on a boundary therefore belongs
-    // to the segment starting there, the one a forward cursor is about to move into. At the path's end
-    // no segment starts after the position, so the partition point is the end of the segments and the
-    // last segment owns its endpoint without a special case. Searching from the segment after the hint
-    // makes a seek that stays in the current segment, or moves into either neighbour, cost a constant
-    // number of comparisons, which is the common case during integration.
+    // to the segment starting there, the one a forward cursor is about to move into. A reverse cursor is
+    // about to move into the segment ending there, the last one starting strictly before the position,
+    // so it partitions on `start < position` instead. At the path's end no segment starts after the
+    // position, so either way the partition point is the end of the segments and the last segment owns
+    // its endpoint. At the path's start a reverse cursor finds no segment starting before the position,
+    // and the clamp below gives the first segment, the only one there is. Searching from the segment
+    // after the hint makes a seek that stays in the current segment, or moves into either neighbour, cost
+    // a constant number of comparisons, which is the common case during integration.
     const auto& segments = path_->segments_;
-    const auto after_position = hinted_partition_point(
-        segments, std::next(hint_.it_), [s = position_](arc_length start) { return start <= s; }, &positioned_segment::start);
+    const auto is_owner_or_earlier = [s = position_](arc_length start) {
+        if constexpr (D == cursor_direction::k_forward) {
+            return start <= s;
+        } else {
+            return start < s;
+        }
+    };
+    const auto after_position = hinted_partition_point(segments, std::next(hint_.it_), is_owner_or_earlier, &positioned_segment::start);
     hint_ = const_iterator{path_, (after_position == segments.begin()) ? after_position : std::prev(after_position)};
 }
 
 template class path::basic_cursor<path::cursor_direction::k_forward>;
+template class path::basic_cursor<path::cursor_direction::k_reverse>;
 
 path::cursor path::create_cursor(arc_length s) const {
     if (empty()) {

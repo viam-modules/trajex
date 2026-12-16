@@ -604,6 +604,7 @@ class VIAM_TRAJEX_TOTG_API path {
     ///
     enum class cursor_direction : std::uint8_t {
         k_forward,  ///< Toward larger arc length; a boundary belongs to the segment after it
+        k_reverse,  ///< Toward smaller arc length; a boundary belongs to the segment before it
     };
 
     ///
@@ -616,6 +617,13 @@ class VIAM_TRAJEX_TOTG_API path {
     /// Cursor that travels toward larger arc length.
     ///
     using cursor = basic_cursor<cursor_direction::k_forward>;
+
+    ///
+    /// Cursor that travels toward smaller arc length.
+    ///
+    /// Obtained by flipping a cursor: `create_cursor(s).flip()`.
+    ///
+    using reverse_cursor = basic_cursor<cursor_direction::k_reverse>;
 
     ///
     /// Creates a cursor at specified arc length position.
@@ -740,6 +748,19 @@ class path::const_iterator {
 /// **Hint optimization**: Tracks last-accessed segment to avoid binary search
 /// on sequential access. Provides O(1) amortized lookup vs O(log n) per query.
 ///
+/// **Direction**: D is the direction of travel, and it decides one thing beyond which way
+/// `seek_by` moves: the segment a position exactly on a boundary between two segments belongs to.
+/// A cursor resolves it to the segment it is about to move into, so `cursor` sees the segment
+/// after a boundary and `reverse_cursor` the one before it. At the terminal point in its
+/// direction of travel, where there is nothing to move into, a cursor resolves to the only segment
+/// there is. Inside a segment the two see the same thing. `flip()` gives the other direction's
+/// view at the same position, which at a boundary is the side the cursor arrived through.
+///
+/// **Not a reverse iterator**: a `reverse_cursor` reverses how the path is traversed, not what the
+/// path means. `position()`, `seek()` and every geometry query use the path's own arc length and
+/// orientation, so the tangent is not negated. `flip()` lands on exactly the same position, with
+/// none of the off-by-one that relates `std::reverse_iterator::base()` to its iterator.
+///
 /// **Thread safety**: Not thread-safe. Each integration pass should use its own cursor.
 ///
 /// **Semantics**: Cursor is a view-like object with internal state. Cursors are copyable
@@ -814,7 +835,8 @@ class path::basic_cursor {
     ///
     /// Advances cursor by arc length offset. Clamps to [0, infinity).
     /// If result exceeds path length, cursor is set to infinity (sentinel position).
-    /// Supports bidirectional traversal (positive = forward, negative = backward).
+    /// A positive delta moves in the cursor's direction of travel, so on a reverse cursor it
+    /// moves toward smaller arc length, and a negative delta moves against it.
     ///
     /// @param delta Arc length offset
     /// @return Reference to this cursor for method chaining
@@ -889,6 +911,22 @@ class path::basic_cursor {
     [[nodiscard]] rich enrich() const;
 
     ///
+    /// The cursor type for the opposite direction of travel.
+    ///
+    using flipped = basic_cursor<(D == cursor_direction::k_forward) ? cursor_direction::k_reverse : cursor_direction::k_forward>;
+
+    ///
+    /// Gets a cursor for the opposite direction of travel at exactly this position.
+    ///
+    /// Inside a segment it sees the same segment. On a boundary it sees the other one, the
+    /// side this cursor arrived through. A cursor at a sentinel flips to one at the same
+    /// sentinel. Flipping twice returns to this cursor's view.
+    ///
+    /// @return Cursor for the opposite direction at this position
+    ///
+    [[nodiscard]] flipped flip() const;
+
+    ///
     /// Gets sentinel for end-of-path comparison.
     ///
     /// Returns a sentinel value that compares equal to cursors positioned
@@ -924,10 +962,19 @@ class path::basic_cursor {
    private:
     friend class path;
 
+    // flip() builds the other direction's cursor through its private constructor.
+    template <cursor_direction>
+    friend class basic_cursor;
+
     // Construct cursor at given position
     // @param p Path to traverse (must outlive cursor)
     // @param s Initial position
     VIAM_TRAJEX_TOTG_HIDDEN explicit basic_cursor(const class path* p, arc_length s);
+
+    // Construct cursor at exactly the given position, which may be a sentinel, starting the segment
+    // search from the given hint. This is flip(), which must neither clamp the position nor search
+    // from the start of the path.
+    VIAM_TRAJEX_TOTG_HIDDEN basic_cursor(const class path* p, arc_length s, path::const_iterator hint) noexcept;
 
     // Update hint to match current position
     // Called after position changes to maintain O(1) amortized access
@@ -939,9 +986,8 @@ class path::basic_cursor {
     // Current position along path
     arc_length position_;
 
-    // Hint: iterator to segment containing current position
+    // Hint: iterator to segment containing current position, by this direction's boundary rule
     // Maintained by update_hint_() for O(1) amortized lookups
-    // Invariant: If position_ is within [hint_->start, hint_->end), then hint_ points to correct segment
     path::const_iterator hint_;
 };
 
@@ -1051,6 +1097,17 @@ class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
     [[nodiscard]] basic_cursor plain() const;
 
     ///
+    /// Gets a rich cursor for the opposite direction of travel at exactly this position.
+    ///
+    /// Its cache starts empty, since on a boundary the other direction sees a different segment,
+    /// and its storage is allocated afresh. For a one-off look at the other side, flip the plain
+    /// cursor instead, `plain().flip()`, which allocates nothing.
+    ///
+    /// @return Rich cursor for the opposite direction at this position
+    ///
+    [[nodiscard]] typename flipped::rich flip() const;
+
+    ///
     /// Seeks to specific arc length position, discarding cached geometry unless the position is
     /// unchanged.
     ///
@@ -1119,6 +1176,7 @@ class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
 // instantiated there for each direction, so that their code stays out of this header. They take
 // path's exported visibility as members of a class nested in it.
 extern template class path::basic_cursor<path::cursor_direction::k_forward>;
+extern template class path::basic_cursor<path::cursor_direction::k_reverse>;
 
 ///
 /// Requirements shared by path::cursor and path::cursor::rich.
@@ -1160,6 +1218,12 @@ static_assert(cursor_like<path::cursor>);
 static_assert(cursor_like<path::cursor::rich>);
 static_assert(rich_cursor_like<path::cursor::rich>);
 static_assert(!rich_cursor_like<path::cursor>);
+static_assert(cursor_like<path::reverse_cursor>);
+static_assert(cursor_like<path::reverse_cursor::rich>);
+static_assert(rich_cursor_like<path::reverse_cursor::rich>);
+static_assert(!rich_cursor_like<path::reverse_cursor>);
+static_assert(std::same_as<path::cursor::flipped, path::reverse_cursor>);
+static_assert(std::same_as<path::reverse_cursor::flipped, path::cursor>);
 
 ///
 /// ADL-findable end sentinel for cursors.

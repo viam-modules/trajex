@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -1250,6 +1251,254 @@ BOOST_AUTO_TEST_CASE(cursor_resolves_the_same_segment_as_the_path) {
         plain.seek(arc_length{s});
         rich.seek(arc_length{s});
         const auto expected_start = static_cast<double>(p(arc_length{s}).start());
+        BOOST_TEST(static_cast<double>((*plain).start()) == expected_start, "step=" << step << " s=" << s);
+        BOOST_TEST(static_cast<double>((*rich).start()) == expected_start, "step=" << step << " s=" << s);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+namespace {
+
+// A zigzag of short legs, blended, so the path alternates lines and arcs: segment 0 is a line,
+// segment 1 an arc, and so on, with 2 * (k_zigzag_waypoints - 1) - 1 segments in all.
+constexpr std::size_t k_zigzag_waypoints = 21;
+
+viam::trajex::totg::path make_zigzag_path() {
+    using namespace viam::trajex::totg;
+    xmatrix<> waypoints = xmatrix<>::from_shape({k_zigzag_waypoints, 2});
+    for (std::size_t i = 0; i < k_zigzag_waypoints; ++i) {
+        waypoints(i, 0) = static_cast<double>(i);
+        waypoints(i, 1) = static_cast<double>(i % 2);
+    }
+    return path::create(waypoints, path::options{}.set_max_blend_deviation(0.05).set_max_linear_deviation(0.0));
+}
+
+std::vector<double> segment_starts(const viam::trajex::totg::path& p) {
+    std::vector<double> starts;
+    for (const auto& view : p) {
+        starts.push_back(static_cast<double>(view.start()));
+    }
+    return starts;
+}
+
+// The segment a reverse cursor at s should see, worked out from the segment starts alone: the one
+// containing s, except on a boundary, where it is the one ending there.
+double expected_reverse_start(const std::vector<double>& starts, double s) {
+    const auto after = std::ranges::upper_bound(starts, s);
+    const auto owner = std::prev(after);
+    if (*owner == s && owner != starts.begin()) {
+        return *std::prev(owner);
+    }
+    return *owner;
+}
+
+}  // namespace
+
+BOOST_AUTO_TEST_SUITE(reverse_cursor_tests)
+
+// On every boundary the forward cursor sees the segment after it and the reverse cursor the one
+// before. Inside a segment they agree, and each terminal point has only one segment to see.
+BOOST_AUTO_TEST_CASE(boundaries_resolve_to_the_side_each_direction_moves_into) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    BOOST_REQUIRE_EQUAL(starts.size(), (2 * (k_zigzag_waypoints - 1)) - 1);
+
+    auto forward = p.create_cursor();
+    auto reverse = p.create_cursor().flip();
+    for (std::size_t i = 1; i < starts.size(); ++i) {
+        forward.seek(arc_length{starts[i]});
+        reverse.seek(arc_length{starts[i]});
+        BOOST_TEST(static_cast<double>((*forward).start()) == starts[i], "boundary " << i);
+        BOOST_TEST(static_cast<double>((*reverse).start()) == starts[i - 1], "boundary " << i);
+
+        const double middle = 0.5 * (starts[i - 1] + starts[i]);
+        forward.seek(arc_length{middle});
+        reverse.seek(arc_length{middle});
+        BOOST_TEST(static_cast<double>((*forward).start()) == starts[i - 1], "interior " << i);
+        BOOST_TEST(static_cast<double>((*reverse).start()) == starts[i - 1], "interior " << i);
+    }
+
+    forward.seek(arc_length{0.0});
+    BOOST_TEST(static_cast<double>((*forward).start()) == starts.front());
+    forward.seek(p.length());
+    BOOST_TEST(static_cast<double>((*forward).start()) == starts.back());
+    reverse.seek(arc_length{0.0});
+    BOOST_TEST(static_cast<double>((*reverse).start()) == starts.front());
+    reverse.seek(p.length());
+    BOOST_TEST(static_cast<double>((*reverse).start()) == starts.back());
+}
+
+// A positive delta moves a reverse cursor toward smaller arc length, and a negative one away.
+BOOST_AUTO_TEST_CASE(seek_by_moves_in_the_direction_of_travel) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const arc_length middle{0.5 * static_cast<double>(p.length())};
+    const arc_length step{0.25};
+
+    auto reverse = p.create_cursor(middle).flip();
+    reverse.seek_by(step);
+    BOOST_TEST(static_cast<double>(reverse.position()) == static_cast<double>(middle - step));
+    reverse.seek_by(-step);
+    BOOST_TEST(static_cast<double>(reverse.position()) == static_cast<double>(middle));
+
+    auto forward = p.create_cursor(middle);
+    forward.seek_by(step);
+    BOOST_TEST(static_cast<double>(forward.position()) == static_cast<double>(middle + step));
+}
+
+// Both directions share the sentinels: below the start and beyond the end. The start itself stays a
+// position a reverse cursor can stand on.
+BOOST_AUTO_TEST_CASE(sentinels_lie_beyond_both_ends) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    auto reverse = p.create_cursor().flip();
+
+    reverse.seek(arc_length{0.0});
+    BOOST_TEST(!(reverse == std::default_sentinel));
+    BOOST_CHECK_NO_THROW(static_cast<void>(reverse.configuration()));
+
+    reverse.seek_by(arc_length{1e-9});
+    BOOST_TEST((reverse == std::default_sentinel));
+    BOOST_TEST(static_cast<double>(reverse.position()) == -std::numeric_limits<double>::infinity());
+    BOOST_CHECK_THROW(static_cast<void>(reverse.configuration()), std::out_of_range);
+
+    reverse.seek(p.length() + arc_length{1.0});
+    BOOST_TEST((std::default_sentinel == reverse));
+    BOOST_TEST(static_cast<double>(reverse.position()) == std::numeric_limits<double>::infinity());
+}
+
+// Flipping keeps the position exactly and changes only which side of a boundary the cursor sees.
+// At a sentinel it stays a sentinel, and flipping twice returns to where it started.
+BOOST_AUTO_TEST_CASE(flip_keeps_the_position_and_changes_only_the_boundary_side) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    const double length = static_cast<double>(p.length());
+
+    std::vector<double> positions{0.0, length, 0.5 * (starts[3] + starts[4])};
+    for (std::size_t i = 1; i < starts.size(); ++i) {
+        positions.push_back(starts[i]);
+    }
+
+    for (const double s : positions) {
+        const auto forward = p.create_cursor(arc_length{s});
+        const auto reverse = forward.flip();
+        const auto back = reverse.flip();
+
+        BOOST_TEST(static_cast<double>(reverse.position()) == s);
+        BOOST_TEST(static_cast<double>(back.position()) == s);
+        BOOST_TEST(static_cast<double>((*reverse).start()) == expected_reverse_start(starts, s), "s=" << s);
+        BOOST_TEST(static_cast<double>((*back).start()) == static_cast<double>((*forward).start()), "s=" << s);
+    }
+
+    for (const double sentinel : {-1.0, length + 1.0}) {
+        auto forward = p.create_cursor();
+        forward.seek(arc_length{sentinel});
+        const auto reverse = forward.flip();
+        BOOST_TEST((reverse == std::default_sentinel));
+        BOOST_TEST(static_cast<double>(reverse.position()) == static_cast<double>(forward.position()));
+        BOOST_TEST((reverse.flip() == std::default_sentinel));
+    }
+}
+
+// On the boundary where a line meets an arc, the forward cursor sees the arc and the reverse cursor
+// the line. A rich cursor that has cached the arc's curvature must not carry it across a flip.
+BOOST_AUTO_TEST_CASE(rich_flip_starts_with_the_other_sides_geometry) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    const arc_length line_to_arc{starts[1]};
+
+    auto forward_rich = p.create_cursor(line_to_arc).enrich();
+    const auto arc_curvature = xvector<>{forward_rich.curvature_ref()};
+    BOOST_REQUIRE_GT(xt::norm_l2(arc_curvature)(), 0.0);
+
+    const auto reverse_rich = forward_rich.flip();
+    const auto line_curvature = xvector<>{reverse_rich.curvature_ref()};
+    BOOST_TEST(xt::norm_l2(line_curvature)() == 0.0);
+
+    const auto plain_reverse = p.create_cursor(line_to_arc).flip();
+    path_cursor_tests::check_exactly_equal(plain_reverse.curvature(), {line_curvature.data(), line_curvature.size()});
+
+    const auto round_trip = reverse_rich.flip();
+    const auto& round_trip_curvature = round_trip.curvature_ref();
+    path_cursor_tests::check_exactly_equal(arc_curvature, {round_trip_curvature.data(), round_trip_curvature.size()});
+}
+
+// The reverse cursor's search, driven through its own motion: a seeded walk mixing relative seeks in
+// both directions with absolute ones, landing often on boundaries and both ends. Plain and rich must
+// see the segment the starts alone say they should.
+BOOST_AUTO_TEST_CASE(reverse_cursor_resolves_the_expected_segment_over_a_walk) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    const double length = static_cast<double>(p.length());
+    const double mean_segment = length / static_cast<double>(starts.size());
+
+    std::mt19937 rng{12770};
+    std::uniform_int_distribution<int> kind{0, 5};
+    std::uniform_real_distribution<double> unit{-1.0, 1.0};
+    std::uniform_int_distribution<std::size_t> segment{0, starts.size() - 1};
+
+    path::reverse_cursor plain = p.create_cursor(p.length()).flip();
+    path::reverse_cursor::rich rich = p.create_cursor(p.length()).flip().enrich();
+    for (int step = 0; step < 5000; ++step) {
+        const double from = static_cast<double>(plain.position());
+        double s = from;
+        bool relative = false;
+        switch (kind(rng)) {
+            case 0:
+                s = from - (0.3 * mean_segment * unit(rng));
+                relative = true;
+                break;
+            case 1:
+                s = from - (4.0 * mean_segment * unit(rng));
+                relative = true;
+                break;
+            case 2:
+                s = length * (0.5 + (0.5 * unit(rng)));
+                break;
+            case 3:
+                s = starts[segment(rng)];
+                break;
+            case 4:
+                s = 0.0;
+                break;
+            default:
+                s = length;
+                break;
+        }
+        s = std::clamp(s, 0.0, length);
+
+        if (relative) {
+            // A reverse cursor's positive delta moves toward smaller arc length. Relative targets stay
+            // just inside the ends, since `from - (from - s)` can round an ULP past them onto a sentinel;
+            // the absolute seeks land on the ends exactly.
+            s = std::clamp(s, 1e-3, length - 1e-3);
+            plain.seek_by(arc_length{from - s});
+            rich.seek_by(arc_length{from - s});
+            s = static_cast<double>(plain.position());
+        } else {
+            plain.seek(arc_length{s});
+            rich.seek(arc_length{s});
+        }
+        BOOST_REQUIRE(!(plain == std::default_sentinel));
+
+        const double expected_start = expected_reverse_start(starts, s);
         BOOST_TEST(static_cast<double>((*plain).start()) == expected_start, "step=" << step << " s=" << s);
         BOOST_TEST(static_cast<double>((*rich).start()) == expected_start, "step=" << step << " s=" << s);
     }
