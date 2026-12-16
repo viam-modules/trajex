@@ -1,8 +1,10 @@
 // Path cursor tests: sequential traversal and seeking
 // Extracted from test.cpp lines 2259-2798
 
+#include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -1186,6 +1188,71 @@ BOOST_AUTO_TEST_CASE(rich_copy_has_independent_storage) {
     path::cursor plain = p.create_cursor();
     plain.seek(start);
     check_exactly_equal(plain.configuration(), {original_configuration.data(), original_configuration.size()});
+}
+
+// The cursor resolves each position through its hint, and path::operator() resolves it from scratch
+// with its own search. Over a long, seeded walk of seeks, the two must agree on the segment, for plain
+// and rich cursors alike. The walk mixes steps within a segment and into its neighbours, hops of a few
+// segments, jumps anywhere, and positions exactly on segment starts and both ends, where the boundary
+// rule decides.
+BOOST_AUTO_TEST_CASE(cursor_resolves_the_same_segment_as_the_path) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    // A zigzag of short legs, so the path alternates lines and blend arcs over dozens of segments.
+    constexpr std::size_t k_waypoints = 41;
+    xmatrix<> waypoints = xmatrix<>::from_shape({k_waypoints, 2});
+    for (std::size_t i = 0; i < k_waypoints; ++i) {
+        waypoints(i, 0) = static_cast<double>(i);
+        waypoints(i, 1) = static_cast<double>(i % 2);
+    }
+    const path p = path::create(waypoints, path::options{}.set_max_blend_deviation(0.05).set_max_linear_deviation(0.0));
+    BOOST_REQUIRE_EQUAL(p.size(), (2 * (k_waypoints - 1)) - 1);
+
+    std::vector<arc_length> starts;
+    for (const auto& view : p) {
+        starts.push_back(view.start());
+    }
+    const double length = static_cast<double>(p.length());
+    const double mean_segment = length / static_cast<double>(p.size());
+
+    std::mt19937 rng{12770};
+    std::uniform_int_distribution<int> kind{0, 5};
+    std::uniform_real_distribution<double> unit{-1.0, 1.0};
+    std::uniform_int_distribution<std::size_t> segment{0, starts.size() - 1};
+
+    path::cursor plain = p.create_cursor();
+    path::cursor::rich rich = p.create_cursor().enrich();
+    double s = 0.0;
+    for (int step = 0; step < 5000; ++step) {
+        switch (kind(rng)) {
+            case 0:
+                s += 0.3 * mean_segment * unit(rng);
+                break;
+            case 1:
+                s += 4.0 * mean_segment * unit(rng);
+                break;
+            case 2:
+                s = length * (0.5 + (0.5 * unit(rng)));
+                break;
+            case 3:
+                s = static_cast<double>(starts[segment(rng)]);
+                break;
+            case 4:
+                s = 0.0;
+                break;
+            default:
+                s = length;
+                break;
+        }
+        s = std::clamp(s, 0.0, length);
+
+        plain.seek(arc_length{s});
+        rich.seek(arc_length{s});
+        const auto expected_start = static_cast<double>(p(arc_length{s}).start());
+        BOOST_TEST(static_cast<double>((*plain).start()) == expected_start, "step=" << step << " s=" << s);
+        BOOST_TEST(static_cast<double>((*rich).start()) == expected_start, "step=" << step << " s=" << s);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

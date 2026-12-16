@@ -19,6 +19,7 @@
 #include <xtensor/xnorm.hpp>
 #endif
 
+#include <viam/trajex/totg/private/hinted_partition_point.hpp>
 #include <viam/trajex/totg/trajectory.hpp>
 #include <viam/trajex/totg/waypoint_accumulator.hpp>
 #include <viam/trajex/types/angles.hpp>
@@ -1130,77 +1131,17 @@ bool operator==(std::default_sentinel_t, const path::cursor::rich& c) noexcept {
 }
 
 void path::cursor::update_hint_() noexcept {
-    // Maintain a hint iterator pointing to the segment containing the current position.
-    // This optimization provides O(1) amortized performance for sequential traversal
-    // (the common case during trajectory integration) by checking nearby segments before
-    // falling back to binary search for large jumps.
-    //
-    // TODO(RSDK-12770): Optimize hint update by detecting seek direction (forward vs backward from previous
-    // position). We can skip checks that won't work based on direction (e.g., don't check prev
-    // segment when moving forward), simplifying logic and improving performance for directional
-    // sequential access patterns.
-
-    auto current_view = *hint_;
-
-    // Most common case: position is still within the current hint segment.
-    if (position_ >= current_view.start() && position_ < current_view.end()) {
-        return;
-    }
-
-    // Check if we're exactly at a segment boundary, which happens frequently during
-    // integration when stepping lands precisely on a segment transition.
-    if (position_ == current_view.end()) {
-        auto next_hint = hint_;
-        ++next_hint;
-        if (next_hint != path_->end()) {
-            auto next_view = *next_hint;
-            if (position_ >= next_view.start() && position_ < next_view.end()) {
-                hint_ = next_hint;
-                return;
-            }
-        }
-        return;
-    }
-
-    // Check adjacent segments (both directions) before resorting to binary search.
-    // This handles small steps backward (rare but possible during some algorithms)
-    // and forward steps that skip a segment (possible with larger integration steps).
-
-    if (hint_ != path_->begin()) {
-        auto prev_hint = hint_;
-        --prev_hint;
-        auto prev_view = *prev_hint;
-        if (position_ >= prev_view.start() && position_ < prev_view.end()) {
-            hint_ = prev_hint;
-            return;
-        }
-    }
-
-    if (hint_ != path_->end()) {
-        auto next_hint = hint_;
-        ++next_hint;
-        if (next_hint != path_->end()) {
-            auto next_view = *next_hint;
-            if (position_ >= next_view.start() && position_ < next_view.end()) {
-                hint_ = next_hint;
-                return;
-            }
-        }
-    }
-
-    // Position is far from the hint (large jump). Use binary search to find the correct
-    // segment. This is O(log n) but should be rare during normal sequential traversal.
-    auto seg_it = std::upper_bound(
-        path_->segments_.begin(), path_->segments_.end(), position_, [](arc_length value, const positioned_segment& entry) {
-            return value < entry.start;
-        });
-
-    if (seg_it == path_->segments_.begin()) {
-        hint_ = path_->begin();
-    } else {
-        --seg_it;
-        hint_ = const_iterator{path_, seg_it};
-    }
+    // The hint is the segment containing the current position: the last one starting at or before it,
+    // one before the partition point of `start <= position`. A position on a boundary therefore belongs
+    // to the segment starting there, the one a forward cursor is about to move into. At the path's end
+    // no segment starts after the position, so the partition point is the end of the segments and the
+    // last segment owns its endpoint without a special case. Searching from the segment after the hint
+    // makes a seek that stays in the current segment, or moves into either neighbour, cost a constant
+    // number of comparisons, which is the common case during integration.
+    const auto& segments = path_->segments_;
+    const auto after_position = hinted_partition_point(
+        segments, std::next(hint_.it_), [s = position_](arc_length start) { return start <= s; }, &positioned_segment::start);
+    hint_ = const_iterator{path_, (after_position == segments.begin()) ? after_position : std::prev(after_position)};
 }
 
 path::cursor path::create_cursor(arc_length s) const {
