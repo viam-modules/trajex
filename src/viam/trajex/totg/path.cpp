@@ -919,7 +919,8 @@ xvector<> path::curvature(arc_length s) const {
 }
 
 // TOOD: This clamping is sort of weird. I think it should either throw, or decay to the singular end cursor.
-path::cursor::cursor(const class path* p, arc_length s)
+template <path::cursor_direction D>
+path::basic_cursor<D>::basic_cursor(const class path* p, arc_length s)
     : path_{p}, position_{std::clamp(s, arc_length{0.0}, p->length())}, hint_{path_->begin()} {
     if (path_->empty()) {
         throw std::invalid_argument{"Cannot create cursor for empty path"};
@@ -927,19 +928,23 @@ path::cursor::cursor(const class path* p, arc_length s)
     update_hint_();
 }
 
-const path& path::cursor::path() const noexcept {
+template <path::cursor_direction D>
+const path& path::basic_cursor<D>::path() const noexcept {
     return *path_;
 }
 
-arc_length path::cursor::position() const noexcept {
+template <path::cursor_direction D>
+arc_length path::basic_cursor<D>::position() const noexcept {
     return position_;
 }
 
-path::segment::view path::cursor::operator*() const {
+template <path::cursor_direction D>
+path::segment::view path::basic_cursor<D>::operator*() const {
     return *hint_;
 }
 
-path::cursor& path::cursor::seek(arc_length s) noexcept {
+template <path::cursor_direction D>
+path::basic_cursor<D>& path::basic_cursor<D>::seek(arc_length s) noexcept {
     // Use +/-infinity sentinels to signal out-of-bounds positions, allowing the cursor to
     // continue operating without throwing exceptions. This is important for algorithms that
     // might overstep slightly and need to detect saturation. The sentinels are detectable
@@ -958,31 +963,32 @@ path::cursor& path::cursor::seek(arc_length s) noexcept {
     return *this;
 }
 
-path::cursor& path::cursor::seek_by(arc_length delta) noexcept {
+template <path::cursor_direction D>
+path::basic_cursor<D>& path::basic_cursor<D>::seek_by(arc_length delta) noexcept {
     return seek(position_ + delta);
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Must be non-static for consistent cursor API
-std::default_sentinel_t path::cursor::end() const noexcept {
+template <path::cursor_direction D>
+std::default_sentinel_t path::basic_cursor<D>::end() const noexcept {
     return std::default_sentinel;
 }
 
-path::const_iterator path::cursor::base() const noexcept {
+template <path::cursor_direction D>
+path::const_iterator path::basic_cursor<D>::base() const noexcept {
     if (*this == end()) {
         return path_->end();
     }
     return hint_;
 }
 
-bool operator==(const path::cursor& c, std::default_sentinel_t) noexcept {
-    return !std::isfinite(static_cast<double>(c.position_));
+template <path::cursor_direction D>
+bool path::basic_cursor<D>::operator==(std::default_sentinel_t) const noexcept {
+    return !std::isfinite(static_cast<double>(position_));
 }
 
-bool operator==(std::default_sentinel_t, const path::cursor& c) noexcept {
-    return !std::isfinite(static_cast<double>(c.position_));
-}
-
-void path::cursor::configuration(std::span<double> out) const {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::configuration(std::span<double> out) const {
     if (*this == end()) [[unlikely]] {
         throw std::out_of_range{"Cannot query cursor at sentinel position"};
     }
@@ -991,7 +997,8 @@ void path::cursor::configuration(std::span<double> out) const {
     view.configuration(position_, out);
 }
 
-void path::cursor::tangent(std::span<double> out) const {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::tangent(std::span<double> out) const {
     if (*this == end()) [[unlikely]] {
         throw std::out_of_range{"Cannot query cursor at sentinel position"};
     }
@@ -1000,7 +1007,8 @@ void path::cursor::tangent(std::span<double> out) const {
     view.tangent(position_, out);
 }
 
-void path::cursor::curvature(std::span<double> out) const {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::curvature(std::span<double> out) const {
     if (*this == end()) [[unlikely]] {
         throw std::out_of_range{"Cannot query cursor at sentinel position"};
     }
@@ -1009,29 +1017,34 @@ void path::cursor::curvature(std::span<double> out) const {
     view.curvature(position_, out);
 }
 
-xvector<> path::cursor::configuration() const {
+template <path::cursor_direction D>
+xvector<> path::basic_cursor<D>::configuration() const {
     auto result = xvector<>::from_shape(std::array<std::size_t, 1>{path_->dof()});
     configuration(std::span<double>{result.data(), result.size()});
     return result;
 }
 
-xvector<> path::cursor::tangent() const {
+template <path::cursor_direction D>
+xvector<> path::basic_cursor<D>::tangent() const {
     auto result = xvector<>::from_shape(std::array<std::size_t, 1>{path_->dof()});
     tangent(std::span<double>{result.data(), result.size()});
     return result;
 }
 
-xvector<> path::cursor::curvature() const {
+template <path::cursor_direction D>
+xvector<> path::basic_cursor<D>::curvature() const {
     auto result = xvector<>::from_shape(std::array<std::size_t, 1>{path_->dof()});
     curvature(std::span<double>{result.data(), result.size()});
     return result;
 }
 
-path::cursor::rich path::cursor::enrich() const {
+template <path::cursor_direction D>
+auto path::basic_cursor<D>::enrich() const -> rich {
     return rich{*this};
 }
 
-path::cursor::rich::rich(cursor c) : cursor{std::move(c)} {
+template <path::cursor_direction D>
+path::basic_cursor<D>::rich::rich(basic_cursor c) : basic_cursor{std::move(c)} {
     // Size all three once, here, so that no accessor ever allocates. A rich cursor on a path
     // whose dof is zero is still well-formed, and its accessors fill nothing.
     const std::array<std::size_t, 1> shape{this->path().dof()};
@@ -1041,11 +1054,13 @@ path::cursor::rich::rich(cursor c) : cursor{std::move(c)} {
     curvature_ = xvector<>::from_shape(shape);
 }
 
-path::cursor path::cursor::rich::plain() const {
-    return static_cast<const cursor&>(*this);
+template <path::cursor_direction D>
+path::basic_cursor<D> path::basic_cursor<D>::rich::plain() const {
+    return static_cast<const basic_cursor&>(*this);
 }
 
-void path::cursor::rich::invalidate_() noexcept {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::rich::invalidate_() noexcept {
     // Assigning a fresh bitset rather than calling reset() was worth about 2% of
     // trajectory::create against libc++, where reset() at this size still went through a
     // bit-range fill. Unmeasured on other standard libraries.
@@ -1055,23 +1070,26 @@ void path::cursor::rich::invalidate_() noexcept {
 // The integration loop seeks to each step's start, which is usually where the previous step's probe
 // left the cursor, so a seek that does not move the cursor keeps the cache. The segment needs no
 // check of its own, since the hint does not move when the position does not.
-path::cursor::rich& path::cursor::rich::seek(arc_length s) noexcept {
-    const auto before = position();
-    cursor::seek(s);
-    if (position() != before) {
+template <path::cursor_direction D>
+auto path::basic_cursor<D>::rich::seek(arc_length s) noexcept -> rich& {
+    const auto before = this->position();
+    basic_cursor::seek(s);
+    if (this->position() != before) {
         invalidate_();
     }
     return *this;
 }
 
-path::cursor::rich& path::cursor::rich::seek_by(arc_length delta) noexcept {
-    return this->rich::seek(position() + delta);
+template <path::cursor_direction D>
+auto path::basic_cursor<D>::rich::seek_by(arc_length delta) noexcept -> rich& {
+    return this->rich::seek(this->position() + delta);
 }
 
 // A throwing fill leaves the bit clear, so a query that failed is not later mistaken for one that
 // succeeded.
+template <path::cursor_direction D>
 template <typename Fill>
-const xvector<>& path::cursor::rich::cached_(xvector<>& storage, std::size_t bit, Fill&& fill) const {
+const xvector<>& path::basic_cursor<D>::rich::cached_(xvector<>& storage, std::size_t bit, Fill&& fill) const {
     if (!cached_bits_.test(bit)) {
         std::forward<Fill>(fill)(std::span<double>{storage.data(), storage.size()});
         cached_bits_.set(bit);
@@ -1080,57 +1098,59 @@ const xvector<>& path::cursor::rich::cached_(xvector<>& storage, std::size_t bit
     return storage;
 }
 
-const xvector<>& path::cursor::rich::configuration_ref() const {
-    return cached_(configuration_, k_configuration_bit_, [this](std::span<double> out) { cursor::configuration(out); });
+template <path::cursor_direction D>
+const xvector<>& path::basic_cursor<D>::rich::configuration_ref() const {
+    return cached_(configuration_, k_configuration_bit_, [this](std::span<double> out) { basic_cursor::configuration(out); });
 }
 
-const xvector<>& path::cursor::rich::tangent_ref() const {
-    return cached_(tangent_, k_tangent_bit_, [this](std::span<double> out) { cursor::tangent(out); });
+template <path::cursor_direction D>
+const xvector<>& path::basic_cursor<D>::rich::tangent_ref() const {
+    return cached_(tangent_, k_tangent_bit_, [this](std::span<double> out) { basic_cursor::tangent(out); });
 }
 
-const xvector<>& path::cursor::rich::curvature_ref() const {
-    return cached_(curvature_, k_curvature_bit_, [this](std::span<double> out) { cursor::curvature(out); });
+template <path::cursor_direction D>
+const xvector<>& path::basic_cursor<D>::rich::curvature_ref() const {
+    return cached_(curvature_, k_curvature_bit_, [this](std::span<double> out) { basic_cursor::curvature(out); });
 }
 
-xvector<> path::cursor::rich::configuration() const {
+template <path::cursor_direction D>
+xvector<> path::basic_cursor<D>::rich::configuration() const {
     return configuration_ref();
 }
 
-xvector<> path::cursor::rich::tangent() const {
+template <path::cursor_direction D>
+xvector<> path::basic_cursor<D>::rich::tangent() const {
     return tangent_ref();
 }
 
-xvector<> path::cursor::rich::curvature() const {
+template <path::cursor_direction D>
+xvector<> path::basic_cursor<D>::rich::curvature() const {
     return curvature_ref();
 }
 
-void path::cursor::rich::configuration(std::span<double> out) const {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::rich::configuration(std::span<double> out) const {
     const auto& cached = configuration_ref();
     require_dof(out, cached.size());
     std::copy_n(cached.data(), cached.size(), out.data());
 }
 
-void path::cursor::rich::tangent(std::span<double> out) const {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::rich::tangent(std::span<double> out) const {
     const auto& cached = tangent_ref();
     require_dof(out, cached.size());
     std::copy_n(cached.data(), cached.size(), out.data());
 }
 
-void path::cursor::rich::curvature(std::span<double> out) const {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::rich::curvature(std::span<double> out) const {
     const auto& cached = curvature_ref();
     require_dof(out, cached.size());
     std::copy_n(cached.data(), cached.size(), out.data());
 }
 
-bool operator==(const path::cursor::rich& c, std::default_sentinel_t) noexcept {
-    return static_cast<const path::cursor&>(c) == std::default_sentinel;
-}
-
-bool operator==(std::default_sentinel_t, const path::cursor::rich& c) noexcept {
-    return static_cast<const path::cursor&>(c) == std::default_sentinel;
-}
-
-void path::cursor::update_hint_() noexcept {
+template <path::cursor_direction D>
+void path::basic_cursor<D>::update_hint_() noexcept {
     // The hint is the segment containing the current position: the last one starting at or before it,
     // one before the partition point of `start <= position`. A position on a boundary therefore belongs
     // to the segment starting there, the one a forward cursor is about to move into. At the path's end
@@ -1143,6 +1163,8 @@ void path::cursor::update_hint_() noexcept {
         segments, std::next(hint_.it_), [s = position_](arc_length start) { return start <= s; }, &positioned_segment::start);
     hint_ = const_iterator{path_, (after_position == segments.begin()) ? after_position : std::prev(after_position)};
 }
+
+template class path::basic_cursor<path::cursor_direction::k_forward>;
 
 path::cursor path::create_cursor(arc_length s) const {
     if (empty()) {

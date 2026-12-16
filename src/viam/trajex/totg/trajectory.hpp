@@ -782,18 +782,11 @@ class trajectory::cursor {
     ///
     /// Compares cursor with end sentinel.
     ///
-    /// @param c Cursor to compare
+    /// The reversed comparison and `!=` come from C++20's rewritten comparisons.
+    ///
     /// @return True if cursor is at sentinel position (past end or invalid)
     ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(const cursor& c, std::default_sentinel_t) noexcept;
-
-    ///
-    /// Compares end sentinel with cursor (reversed order).
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(std::default_sentinel_t, const cursor& c) noexcept;
+    bool operator==(std::default_sentinel_t) const noexcept;
 
    private:
     friend class trajectory;

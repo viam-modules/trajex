@@ -3,6 +3,7 @@
 #include <bitset>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -599,9 +600,22 @@ class VIAM_TRAJEX_TOTG_API path {
     xvector<> curvature(arc_length s) const;
 
     ///
-    /// Cursor for efficient sequential traversal.
+    /// Direction a cursor travels, which decides the segment a position on a boundary belongs to.
     ///
-    class cursor;
+    enum class cursor_direction : std::uint8_t {
+        k_forward,  ///< Toward larger arc length; a boundary belongs to the segment after it
+    };
+
+    ///
+    /// Cursor for efficient sequential traversal in direction D.
+    ///
+    template <cursor_direction D>
+    class basic_cursor;
+
+    ///
+    /// Cursor that travels toward larger arc length.
+    ///
+    using cursor = basic_cursor<cursor_direction::k_forward>;
 
     ///
     /// Creates a cursor at specified arc length position.
@@ -629,7 +643,9 @@ class VIAM_TRAJEX_TOTG_API path {
     arc_length length_{0.0};
 
     friend class const_iterator;
-    friend class cursor;
+
+    template <cursor_direction>
+    friend class basic_cursor;
 };
 
 ///
@@ -752,7 +768,10 @@ class path::const_iterator {
 ///   }
 /// @endcode
 ///
-class path::cursor {
+/// @tparam D Direction of travel, which decides the segment a position on a boundary belongs to
+///
+template <path::cursor_direction D>
+class path::basic_cursor {
    public:
     ///
     /// Gets the path being traversed.
@@ -788,7 +807,7 @@ class path::cursor {
     /// @param s Target arc length position
     /// @return Reference to this cursor for method chaining
     ///
-    cursor& seek(arc_length s) noexcept;
+    basic_cursor& seek(arc_length s) noexcept;
 
     ///
     /// Seeks along path by arc length delta (relative positioning).
@@ -800,7 +819,7 @@ class path::cursor {
     /// @param delta Arc length offset
     /// @return Reference to this cursor for method chaining
     ///
-    cursor& seek_by(arc_length delta) noexcept;
+    basic_cursor& seek_by(arc_length delta) noexcept;
 
     ///
     /// Gets configuration at current position.
@@ -896,18 +915,11 @@ class path::cursor {
     ///
     /// Compares cursor with end sentinel.
     ///
-    /// @param c Cursor to compare
+    /// The reversed comparison and `!=` come from C++20's rewritten comparisons.
+    ///
     /// @return True if cursor is at sentinel position (past end or invalid)
     ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(const cursor& c, std::default_sentinel_t) noexcept;
-
-    ///
-    /// Compares end sentinel with cursor (reversed order).
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(std::default_sentinel_t, const cursor& c) noexcept;
+    bool operator==(std::default_sentinel_t) const noexcept;
 
    private:
     friend class path;
@@ -915,7 +927,7 @@ class path::cursor {
     // Construct cursor at given position
     // @param p Path to traverse (must outlive cursor)
     // @param s Initial position
-    VIAM_TRAJEX_TOTG_HIDDEN explicit cursor(const class path* p, arc_length s);
+    VIAM_TRAJEX_TOTG_HIDDEN explicit basic_cursor(const class path* p, arc_length s);
 
     // Update hint to match current position
     // Called after position changes to maintain O(1) amortized access
@@ -958,20 +970,22 @@ class path::cursor {
 ///
 /// Copying copies the cache along with the position.
 ///
-class path::cursor::rich : private path::cursor {
+template <path::cursor_direction D>
+class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
    public:
     ///
     /// Constructs a rich cursor at the position of an existing cursor, with an empty cache.
     ///
     /// @param c Cursor whose position to adopt
     ///
-    explicit rich(cursor c);
+    explicit rich(basic_cursor c);
 
-    using cursor::base;
-    using cursor::end;
-    using cursor::path;
-    using cursor::position;
-    using cursor::operator*;
+    using basic_cursor::base;
+    using basic_cursor::end;
+    using basic_cursor::path;
+    using basic_cursor::position;
+    using basic_cursor::operator*;
+    using basic_cursor::operator==;
 
     ///
     /// Gets configuration at current position, computing it if not already cached.
@@ -1034,7 +1048,7 @@ class path::cursor::rich : private path::cursor {
     ///
     /// @return Copy of the underlying cursor
     ///
-    [[nodiscard]] cursor plain() const;
+    [[nodiscard]] basic_cursor plain() const;
 
     ///
     /// Seeks to specific arc length position, discarding cached geometry unless the position is
@@ -1078,22 +1092,6 @@ class path::cursor::rich : private path::cursor {
     ///
     const xvector<>& curvature_ref() const;
 
-    ///
-    /// Compares cursor with end sentinel.
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(const rich& c, std::default_sentinel_t) noexcept;
-
-    ///
-    /// Compares end sentinel with cursor (reversed order).
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(std::default_sentinel_t, const rich& c) noexcept;
-
    private:
     // Position of each component within cached_bits_. One bitset rather than a flag apiece, so
     // that invalidation clears every component by construction.
@@ -1116,6 +1114,11 @@ class path::cursor::rich : private path::cursor {
     mutable xvector<> curvature_;
     mutable std::bitset<k_cached_bit_count_> cached_bits_;
 };
+
+// The cursor's members, and those of its nested rich cursor, are defined in path.cpp and
+// instantiated there for each direction, so that their code stays out of this header. They take
+// path's exported visibility as members of a class nested in it.
+extern template class path::basic_cursor<path::cursor_direction::k_forward>;
 
 ///
 /// Requirements shared by path::cursor and path::cursor::rich.

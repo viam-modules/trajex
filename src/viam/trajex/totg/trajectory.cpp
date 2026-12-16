@@ -2537,12 +2537,8 @@ std::default_sentinel_t trajectory::cursor::end() const noexcept {
     return std::default_sentinel;
 }
 
-bool operator==(const trajectory::cursor& c, std::default_sentinel_t) noexcept {
-    return !std::isfinite(c.time_.count());
-}
-
-bool operator==(std::default_sentinel_t, const trajectory::cursor& c) noexcept {
-    return !std::isfinite(c.time_.count());
+bool trajectory::cursor::operator==(std::default_sentinel_t) const noexcept {
+    return !std::isfinite(time_.count());
 }
 
 }  // namespace viam::trajex::totg
