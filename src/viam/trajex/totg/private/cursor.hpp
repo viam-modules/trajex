@@ -9,22 +9,16 @@
 
 namespace viam::trajex::totg {
 
-// Returns the element of a sorted range that contains a cursor's new target, starting from `current`, the
-// element that contained its previous target, given how the target moved.
+// Returns the element of a sorted range that contains a cursor's new target. `current` is the element that
+// contained its previous target, and `motion` is how the new target compares with the previous one.
 //
-// The cursors keep their geometry or time in a sorted range, and hold the element containing their
-// position. The element containing a target is the last one satisfying `pred`, which compares an element's
-// key with the target and holds for that element and every element before it; the first element contains
-// anything before the range, and the last anything after it. Whether `pred` compares with `<=` or `<` decides
-// which element contains a target equal to a key, and that is all that distinguishes a forward cursor from a
-// reverse one.
+// The element containing a target is the last one satisfying `pred`, which compares an element's key with
+// the target and holds for more elements as the target grows. By convention the first element also contains
+// anything before the range, and the last anything after it. Whether `pred` uses `<=` or `<` decides which
+// element owns a target equal to a key.
 //
-// `motion` is how the target compares with the previous one, and `pred` holds for more elements as the
-// target grows. So a greater target leaves `current` and everything before it satisfying `pred`, and only
-// what follows can have changed; a lesser one leaves everything after `current` failing it. Cursors mostly
-// stay in the same element or move to the next, so we check the one side that can have changed, then the
-// neighbour on that side, and search the whole range only for anything further. Staying costs one evaluation
-// of `pred` and moving to a neighbour two, in either direction, and a target that did not move costs nothing.
+// A target that did not move costs nothing. Staying in the same element costs one evaluation of `pred`, and
+// moving to a neighbour costs two. Anything further bisects the whole range.
 //
 // Preconditions: `r` is non-empty and partitioned by `pred` under `proj`, `current` contained the previous
 // target, and `motion` is ordered.
@@ -44,10 +38,11 @@ constexpr std::ranges::borrowed_iterator_t<R> seek_from(
     const auto last = std::ranges::end(r);
     const auto satisfies = [&](const auto& it) { return std::invoke(pred, std::invoke(proj, *it)); };
 
-    // The target lies in the gap between `left` and `right` when `left` holds and `right` fails, with the
-    // first element always holding and the end always failing. A move can only disturb the side of the gap
-    // it moved toward, so each direction tests that side, shifts the gap one element if it no longer holds,
-    // and tests again. The gap cannot shift past either end, since the ends always pass their test.
+    // Cursors mostly stay put or move to a neighbour, so we try those first. The target lies in the gap
+    // between `left` and `right` when `left` holds and `right` fails. The first element always holds and
+    // the end always fails. A move can only disturb the side of the gap it moved toward. We test that side,
+    // and if it fails we shift the gap by one element and test again. The ends always pass, so the gap
+    // never shifts past them.
     auto left = current;
     auto right = std::ranges::next(current);
     const auto left_holds = [&] { return left == first || satisfies(left); };
@@ -73,18 +68,15 @@ constexpr std::ranges::borrowed_iterator_t<R> seek_from(
         }
     }
 
-    // The target is further than a neighbour, and we know which side of the gap it is on, but we bisect the
-    // whole range anyway. Bisecting only the known side saves a single probe and measured as much as 14%
-    // slower in sampling on large paths. Sampling moves the cursor several elements per seek, so it lands here
-    // on nearly every seek, and the targets of consecutive seeks are close together. A whole-range bisection's
-    // probes depend only on the range, so for close targets they follow the same path and stay in cache. A
-    // bisection bounded by the gap starts from a midpoint that moves with the gap, so its probes land on
-    // lines the previous seek never touched.
+    // The target is further than a neighbour. We know which side of the gap it is on, but we bisect the
+    // whole range anyway. Sampling lands here on nearly every seek, with consecutive targets close together.
+    // A whole-range bisection probes the same elements for nearby targets, so they stay in cache. A bisection
+    // bounded by the gap probes elements the previous seek never touched, and measured as much as 14% slower
+    // in sampling on large paths.
     //
-    // The first element holds by convention, as in `left_holds`, since it contains anything before the
-    // range, so the bisection starts after it. That way the element before the partition point always
-    // exists, and a target before every key, such as the start of the path for a reverse cursor, lands in
-    // the first element without a case of its own.
+    // The first element holds by convention, as in `left_holds`, so the bisection starts after it. The
+    // partition point then always has an element before it, and a target before every key, such as the
+    // start of the path for a reverse cursor, lands in the first element without a case of its own.
     const auto after = std::ranges::partition_point(std::ranges::next(first), last, pred, proj);
     return std::ranges::prev(after);
 }

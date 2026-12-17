@@ -629,7 +629,7 @@ class VIAM_TRAJEX_TOTG_API path {
     ///
     /// Creates a cursor at specified arc length position.
     ///
-    /// Cursors provide efficient sequential traversal: each holds the segment containing its position.
+    /// Cursors provide efficient sequential traversal. Each holds the segment containing its position.
     /// Multiple cursors can exist on the same path (e.g., for forward/backward integration).
     ///
     /// @param s Starting position (default: 0, path start). Clamped to [0, length].
@@ -745,22 +745,20 @@ class path::const_iterator {
 /// Holds an arc length position and the segment containing it. Supports bidirectional
 /// traversal for forward and backward integration in TOTG algorithm.
 ///
-/// **The segment moves with the position**: dereferencing costs nothing, and a seek that
-/// stays in the same segment or moves to a neighbouring one costs one or two comparisons.
-/// Only a longer seek searches the path, in O(log n).
+/// **Cost**: Dereferencing costs nothing. A seek that stays in the same segment or moves to a
+/// neighbouring one costs one or two comparisons. Only a longer seek searches the path, in O(log n).
 ///
-/// **Direction**: D is the direction of travel, and it decides one thing beyond which way
-/// `seek_by` moves: the segment a position exactly on a boundary between two segments belongs to.
-/// A cursor resolves it to the segment it is about to move into, so `cursor` sees the segment
-/// after a boundary and `reverse_cursor` the one before it. At the terminal point in its
-/// direction of travel, where there is nothing to move into, a cursor resolves to the only segment
-/// there is. Inside a segment the two see the same thing. `flip()` gives the other direction's
-/// view at the same position, which at a boundary is the side the cursor arrived through.
+/// **Direction**: D is the direction of travel. Besides which way `seek_by` moves, it decides which
+/// segment a position exactly on a boundary belongs to. A cursor takes the segment it is about to move
+/// into, so `cursor` sees the segment after a boundary and `reverse_cursor` the one before it. At the end
+/// of the path in its direction of travel there is nothing to move into, and a cursor takes the only
+/// segment there is. `flip()` gives the other direction's view at the same position, which on a boundary
+/// is the side the cursor arrived through.
 ///
-/// **Not a reverse iterator**: a `reverse_cursor` reverses how the path is traversed, not what the
-/// path means. `position()`, `seek()` and every geometry query use the path's own arc length and
-/// orientation, so the tangent is not negated. `flip()` lands on exactly the same position, with
-/// none of the off-by-one that relates `std::reverse_iterator::base()` to its iterator.
+/// **Not a reverse iterator**: A `reverse_cursor` uses the path's own arc length and orientation.
+/// `position()`, `seek()` and the geometry queries mean the same thing in both directions, and the
+/// tangent is not negated. `flip()` lands on exactly the same position, without the off-by-one between
+/// `std::reverse_iterator::base()` and its iterator.
 ///
 /// **Thread safety**: Not thread-safe. Each integration pass should use its own cursor.
 ///
@@ -829,7 +827,7 @@ class path::basic_cursor {
     /// Sets cursor position to target arc length. A target before the start of the path
     /// sets it to -infinity, and one beyond its length to +infinity. Both are sentinel
     /// positions, which compare equal to end(). A cursor at a sentinel can be sought back
-    /// onto the path, and then sees the same segment it would have had it never left.
+    /// onto the path. It then sees the segment it would have seen had it never left.
     ///
     /// @param s Target arc length position
     /// @return Reference to this cursor for method chaining
@@ -840,8 +838,8 @@ class path::basic_cursor {
     /// Seeks along path by arc length delta (relative positioning).
     ///
     /// Equivalent to seek() to the position the delta reaches, with the same sentinels.
-    /// A positive delta moves in the cursor's direction of travel, so on a reverse cursor it
-    /// moves toward smaller arc length, and a negative delta moves against it.
+    /// A positive delta moves in the cursor's direction of travel, which for a reverse cursor
+    /// is toward smaller arc length. A negative delta moves against it.
     ///
     /// @param delta Arc length offset
     /// @return Reference to this cursor for method chaining
@@ -976,12 +974,12 @@ class path::basic_cursor {
     // @param s Initial position
     VIAM_TRAJEX_TOTG_HIDDEN explicit basic_cursor(const class path* p, arc_length s);
 
-    // Construct cursor at exactly the given position, which may be a sentinel, in the segment `containing`
-    // it by this direction's rule. This is flip(), which must not clamp the position.
+    // Construct cursor at exactly `s`, which may be a sentinel, holding `containing`, the segment that
+    // contains it by this direction's rule. flip() needs this, since it must not clamp the position.
     VIAM_TRAJEX_TOTG_HIDDEN basic_cursor(const class path* p, arc_length s, path::const_iterator containing) noexcept;
 
-    // Move the segment to the one containing the current position, given how the position compares with
-    // the one the segment contained.
+    // Move to the segment containing the current position. `motion` is how the current position
+    // compares with the previous one.
     VIAM_TRAJEX_TOTG_HIDDEN void update_segment_(std::partial_ordering motion) noexcept;
 
     // Path being traversed
@@ -991,8 +989,8 @@ class path::basic_cursor {
     arc_length position_;
 
     // The segment containing the current position, by this direction's rule. At a sentinel it is the first
-    // or last segment, which contain everything before or after the path, so a seek back onto the path
-    // moves from there.
+    // or last segment, which contain everything before or after the path. A seek back onto the path starts
+    // from there.
     path::const_iterator segment_;
 };
 
@@ -1104,9 +1102,8 @@ class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
     ///
     /// Gets a rich cursor for the opposite direction of travel at exactly this position.
     ///
-    /// Its cache starts empty, since on a boundary the other direction sees a different segment,
-    /// and its storage is allocated afresh. For a one-off look at the other side, flip the plain
-    /// cursor instead, `plain().flip()`, which allocates nothing.
+    /// The result allocates its own storage and starts with an empty cache. For a one-off look at
+    /// the other side, flip the plain cursor instead with `plain().flip()`, which allocates nothing.
     ///
     /// @return Rich cursor for the opposite direction at this position
     ///

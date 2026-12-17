@@ -24,8 +24,8 @@ std::vector<double> keys_of_size(std::size_t n) {
     return keys;
 }
 
-// Targets on every key and between every pair of keys, and beyond both ends, so every element contains a
-// target in turn and a target equal to a key exercises the strict and non-strict predicates differently.
+// Returns targets on every key, between every pair of keys, and beyond both ends. Every element then
+// contains some target, and targets equal to keys tell the strict and non-strict predicates apart.
 std::vector<double> targets_for(const std::vector<double>& keys) {
     std::vector<double> targets{-1.0};
     for (const double key : keys) {
@@ -35,7 +35,7 @@ std::vector<double> targets_for(const std::vector<double>& keys) {
     return targets;
 }
 
-// The element containing the target, worked out with nothing but std::ranges::partition_point: the last
+// Finds the element containing the target with nothing but std::ranges::partition_point. That is the last
 // element satisfying the predicate, or the first if none does.
 template <typename Range, typename Pred>
 std::ptrdiff_t oracle_index(Range&& range, Pred pred) {
@@ -44,9 +44,8 @@ std::ptrdiff_t oracle_index(Range&& range, Pred pred) {
     return (index == 0) ? 0 : index - 1;
 }
 
-// For every pair of targets, seeks from the element that contained the first to the second, with `motion(from,
-// to)` saying how the second compares with the first in the sense seek_from expects, and checks each result
-// against the oracle.
+// Seeks between every pair of targets, starting from the element that contains the first, and checks each
+// result against the oracle. `motion(from, to)` gives the ordering seek_from expects.
 template <typename Range, typename MakePred, typename Motion>
 void check_every_seek(Range&& range, const std::vector<double>& targets, MakePred make_pred, Motion motion, const char* label) {
     for (const double from : targets) {
@@ -61,9 +60,9 @@ void check_every_seek(Range&& range, const std::vector<double>& targets, MakePre
 
 }  // namespace
 
-BOOST_AUTO_TEST_SUITE(cursor_seek_from_tests)
+BOOST_AUTO_TEST_SUITE(seek_from_tests)
 
-// Ascending keys searched the way the cursors search them: `key <= target` for a forward cursor and
+// Searches ascending keys the way the cursors do, with `key <= target` for a forward cursor and
 // `key < target` for a reverse one. Both hold for more elements as the target grows.
 BOOST_AUTO_TEST_CASE(matches_the_oracle_for_every_seek_ascending) {
     const auto motion = [](double from, double to) { return to <=> from; };
@@ -75,9 +74,9 @@ BOOST_AUTO_TEST_CASE(matches_the_oracle_for_every_seek_ascending) {
     }
 }
 
-// The same keys through reverse iterators, descending, with the mirrored predicates, which hold for more
-// elements as the target shrinks. So the motion seek_from is given is reversed too, which keeps the search
-// honest about not assuming a direction of its own.
+// Searches the same keys through reverse iterators, with the mirrored predicates. Those hold for more
+// elements as the target shrinks, so the motion is reversed too. This checks that seek_from assumes no
+// direction of its own.
 BOOST_AUTO_TEST_CASE(matches_the_oracle_for_every_seek_through_reverse_iterators) {
     const auto motion = [](double from, double to) { return from <=> to; };
     for (std::size_t n = 1; n <= 8; ++n) {
@@ -116,8 +115,8 @@ BOOST_AUTO_TEST_CASE(projection_selects_the_key) {
     }
 }
 
-// A target that did not move costs nothing, staying in the same element costs one evaluation and moving to either
-// neighbour two, whatever the size of the range. This is the cost the cursors rely on for small seeks.
+// A target that did not move costs nothing. Staying in the same element costs one evaluation, and moving to
+// either neighbour costs two, whatever the size of the range. The cursors rely on this for small seeks.
 BOOST_AUTO_TEST_CASE(nearby_seeks_cost_one_or_two_evaluations_in_either_direction) {
     const auto keys = keys_of_size(std::size_t{1} << 20);
     const auto current_index = static_cast<std::ptrdiff_t>(keys.size() / 2);
@@ -145,8 +144,8 @@ BOOST_AUTO_TEST_CASE(nearby_seeks_cost_one_or_two_evaluations_in_either_directio
     }
 }
 
-// A target further than a neighbour falls back to a bisection of the whole range: logarithmic in the range,
-// never a scan.
+// A target further than a neighbour falls back to bisecting the whole range, which takes a logarithmic number
+// of evaluations rather than a scan.
 BOOST_AUTO_TEST_CASE(long_seeks_cost_a_whole_range_bisection) {
     const auto keys = keys_of_size(1024);
     const auto current = std::next(keys.begin(), 512);

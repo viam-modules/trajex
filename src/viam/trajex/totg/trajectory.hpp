@@ -698,12 +698,11 @@ class trajectory::integration_event_observer : public trajectory::integration_ob
 ///
 /// Cursor for efficient sequential trajectory sampling.
 ///
-/// Holds a time and two things that move with it:
-/// - The integration point at or before the time, which starts the interval it interpolates in
-/// - A path::cursor::rich at the interpolated arc length, for path geometry, reusing its storage
+/// Holds a time, the integration point that starts the interval containing it, and a
+/// path::cursor::rich at the interpolated arc length, whose storage is reused for path geometry.
 ///
-/// Sequential sampling (the common case) is O(1) amortized because both move only a
-/// little as the cursor advances through time.
+/// Both move only a little as the cursor advances through time, so sequential sampling (the
+/// common case) is O(1) amortized.
 ///
 /// Samplers control cursor advancement to implement different sampling strategies.
 ///
@@ -727,7 +726,7 @@ class trajectory::cursor {
     /// Samples trajectory at current cursor position.
     ///
     /// Interpolates (s, s_dot, s_ddot) from stored samples, then queries path for exact
-    /// geometry at interpolated arc length. O(1): the cursor holds both.
+    /// geometry at interpolated arc length, in constant time.
     ///
     /// @return Sample at current time
     /// @throws std::out_of_range if cursor is at sentinel position or before start

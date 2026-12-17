@@ -957,9 +957,9 @@ path::basic_cursor<D>& path::basic_cursor<D>::seek(arc_length s) noexcept {
     // Use +/-infinity sentinels to signal out-of-bounds positions, allowing the cursor to
     // continue operating without throwing exceptions. This is important for algorithms that
     // might overstep slightly and need to detect saturation. The sentinels are detectable
-    // via comparison with end(). The segment moves to the first or last one, which contain
-    // everything before or after the path, so that it always contains the position and a
-    // seek back onto the path can start from it.
+    // via comparison with end(). We park the segment on the first or last one, which contain
+    // everything before or after the path. It then still contains the position, and a seek back
+    // onto the path starts from it.
     if (s < arc_length{0.0}) {
         position_ = arc_length{-std::numeric_limits<double>::infinity()};
         segment_ = path_->begin();
@@ -1061,10 +1061,10 @@ auto path::basic_cursor<D>::enrich() const -> rich {
     return rich{*this};
 }
 
-// The two directions see the same segment everywhere except exactly on a boundary between two segments,
-// where the forward cursor sees the one starting there and the reverse cursor the one ending there. Each
-// boundary is stored once, as the next segment's start, so the comparison is exact. A sentinel position
-// equals no bound, and the first and last segments have no neighbour to step to.
+// The two directions disagree only exactly on a boundary, where the forward cursor sees the segment
+// starting there and the reverse cursor the one ending there. Each boundary is stored once, as the next
+// segment's start, so the comparison is exact. A sentinel position never equals a bound. The first and
+// last segments have no neighbour to step to.
 template <path::cursor_direction D>
 auto path::basic_cursor<D>::flip() const -> flipped {
     auto containing = segment_;
@@ -1122,8 +1122,8 @@ auto path::basic_cursor<D>::rich::seek(arc_length s) noexcept -> rich& {
     return *this;
 }
 
-// Which way a delta moves depends on the direction, which the plain cursor's seek_by already knows,
-// so we defer to it rather than restate the rule here.
+// The plain cursor's seek_by knows which way a delta moves in this direction, so we defer to it rather
+// than restate the rule here.
 template <path::cursor_direction D>
 auto path::basic_cursor<D>::rich::seek_by(arc_length delta) noexcept -> rich& {
     const auto before = this->position();
@@ -1198,10 +1198,9 @@ void path::basic_cursor<D>::rich::curvature(std::span<double> out) const {
     std::copy_n(cached.data(), cached.size(), out.data());
 }
 
-// The cursor's segment is the one containing its position: the last one starting at or before it. A
-// position on a boundary belongs to the segment the cursor is about to move into, which for a forward
-// cursor is the one starting there and for a reverse cursor the one ending there, so the reverse cursor's
-// test is strict.
+// The cursor's segment is the last one starting before its position. Exactly on a boundary, a cursor
+// takes the segment it is about to move into. For a forward cursor that is the one starting there, so its
+// test admits equality. For a reverse cursor it is the one ending there, so its test is strict.
 template <path::cursor_direction D>
 void path::basic_cursor<D>::update_segment_(std::partial_ordering motion) noexcept {
     const auto contains_or_precedes = [s = position_](arc_length start) {

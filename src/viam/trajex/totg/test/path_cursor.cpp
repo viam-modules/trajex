@@ -1191,8 +1191,8 @@ BOOST_AUTO_TEST_CASE(rich_copy_has_independent_storage) {
     check_exactly_equal(plain.configuration(), {original_configuration.data(), original_configuration.size()});
 }
 
-// The cursor moves its segment from the one it held, and path::operator() resolves it from scratch
-// with its own search. Over a long, seeded walk of seeks, the two must agree on the segment, for plain
+// The cursor finds its segment by moving from the one it held, while path::operator() searches from
+// scratch. Over a long, seeded walk of seeks, the two must agree on the segment, for plain
 // and rich cursors alike. The walk mixes steps within a segment and into its neighbours, hops of a few
 // segments, jumps anywhere, and positions exactly on segment starts and both ends, where the boundary
 // rule decides.
@@ -1217,6 +1217,7 @@ BOOST_AUTO_TEST_CASE(cursor_resolves_the_same_segment_as_the_path) {
     const double length = static_cast<double>(p.length());
     const double mean_segment = length / static_cast<double>(p.size());
 
+    // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp): a fixed seed makes the walk repeatable on a given standard library
     std::mt19937 rng{12770};
     std::uniform_int_distribution<int> kind{0, 5};
     std::uniform_real_distribution<double> unit{-1.0, 1.0};
@@ -1260,8 +1261,8 @@ BOOST_AUTO_TEST_SUITE_END()
 
 namespace {
 
-// A zigzag of short legs, blended, so the path alternates lines and arcs: segment 0 is a line,
-// segment 1 an arc, and so on, with 2 * (k_zigzag_waypoints - 1) - 1 segments in all.
+// A blended zigzag of short legs alternates lines and arcs, starting with a line. It has
+// 2 * (k_zigzag_waypoints - 1) - 1 segments.
 constexpr std::size_t k_zigzag_waypoints = 21;
 
 viam::trajex::totg::path make_zigzag_path() {
@@ -1282,8 +1283,8 @@ std::vector<double> segment_starts(const viam::trajex::totg::path& p) {
     return starts;
 }
 
-// The segment a reverse cursor at s should see, worked out from the segment starts alone: the one
-// containing s, except on a boundary, where it is the one ending there.
+// Returns the start of the segment a reverse cursor at s should see, worked out from the segment starts
+// alone. That is the segment containing s, or on a boundary the one ending there.
 double expected_reverse_start(const std::vector<double>& starts, double s) {
     const auto after = std::ranges::upper_bound(starts, s);
     const auto owner = std::prev(after);
@@ -1352,8 +1353,8 @@ BOOST_AUTO_TEST_CASE(seek_by_moves_in_the_direction_of_travel) {
     BOOST_TEST(static_cast<double>(forward.position()) == static_cast<double>(middle + step));
 }
 
-// Both directions share the sentinels: below the start and beyond the end. The start itself stays a
-// position a reverse cursor can stand on.
+// Both directions share the same sentinels, below the start and beyond the end. A reverse cursor can still
+// stand on the start itself.
 BOOST_AUTO_TEST_CASE(sentinels_lie_beyond_both_ends) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
@@ -1377,8 +1378,8 @@ BOOST_AUTO_TEST_CASE(sentinels_lie_beyond_both_ends) {
 
 // A cursor at a sentinel can be sought back onto the path, and must then see the segment it would have
 // seen had it never left. Saturating parks its segment on the first or last one, whatever position it
-// left from, and the seek back moves from there. Both directions, from both sentinels, after leaving from
-// several positions, onto interiors, boundaries and both ends.
+// left from, and the seek back starts there. We check both directions and both sentinels, leaving from
+// several positions and returning to interiors, boundaries and both ends.
 BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
@@ -1475,9 +1476,9 @@ BOOST_AUTO_TEST_CASE(rich_flip_starts_with_the_other_sides_geometry) {
     path_cursor_tests::check_exactly_equal(arc_curvature, {round_trip_curvature.data(), round_trip_curvature.size()});
 }
 
-// The reverse cursor's search, driven through its own motion: a seeded walk mixing relative seeks in
-// both directions with absolute ones, landing often on boundaries and both ends. Plain and rich must
-// see the segment the starts alone say they should.
+// Drives the reverse cursor's search with a seeded walk that mixes relative seeks in both directions with
+// absolute ones, landing often on boundaries and both ends. Plain and rich cursors must see the segment the
+// starts alone say they should.
 BOOST_AUTO_TEST_CASE(reverse_cursor_resolves_the_expected_segment_over_a_walk) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
@@ -1487,6 +1488,7 @@ BOOST_AUTO_TEST_CASE(reverse_cursor_resolves_the_expected_segment_over_a_walk) {
     const double length = static_cast<double>(p.length());
     const double mean_segment = length / static_cast<double>(starts.size());
 
+    // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp): a fixed seed makes the walk repeatable on a given standard library
     std::mt19937 rng{12770};
     std::uniform_int_distribution<int> kind{0, 5};
     std::uniform_real_distribution<double> unit{-1.0, 1.0};
@@ -1524,8 +1526,8 @@ BOOST_AUTO_TEST_CASE(reverse_cursor_resolves_the_expected_segment_over_a_walk) {
 
         if (relative) {
             // A reverse cursor's positive delta moves toward smaller arc length. Relative targets stay
-            // just inside the ends, since `from - (from - s)` can round an ULP past them onto a sentinel;
-            // the absolute seeks land on the ends exactly.
+            // just inside the ends, since `from - (from - s)` can round an ULP past them onto a sentinel.
+            // The absolute seeks land on the ends exactly.
             s = std::clamp(s, 1e-3, length - 1e-3);
             plain.seek_by(arc_length{from - s});
             rich.seek_by(arc_length{from - s});

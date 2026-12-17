@@ -1887,10 +1887,10 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 const auto& current_point = backwards_points.back();
                 backwards_cursor.seek(current_point.s);
 
-                // The segment this step integrates into. Standing on the start of a segment (possibly because
-                // backward integration got clamped to it), the forward cursor names the segment to our right,
-                // which we are leaving; the step goes into the one on our left, which is what a reverse cursor
-                // names. Flip the plain cursor, since flipping a rich one allocates.
+                // Find the segment this step integrates into. Standing on the start of a segment, possibly
+                // because backward integration was clamped to it, the forward cursor names the segment to our
+                // right, which we are leaving. The step goes into the one on our left, which is what a reverse
+                // cursor names. Flip the plain cursor, since flipping a rich one allocates.
                 const auto into_segment = *backwards_cursor.plain().flip();
 
                 // Compute the acceleration we should use at this phase point..
@@ -2495,9 +2495,9 @@ void trajectory::cursor::update_path_cursor_position_(seconds t) {
 trajectory::cursor& trajectory::cursor::seek(seconds t) {
     // Use +/-infinity sentinels for out-of-bounds positions, matching the pattern used by
     // path::cursor. This allows algorithms to detect when they've stepped beyond trajectory
-    // bounds without throwing exceptions on every overstep. As there, point_ moves to the
-    // first or last integration point, so that it always contains the time and a seek back
-    // into the trajectory can start from it.
+    // bounds without throwing exceptions on every overstep. As there, we park point_ on the
+    // first or last integration point. It then still contains the time, and a seek back into
+    // the trajectory starts from it.
     const auto& points = traj_->get_integration_points();
     if (t < seconds{0.0}) {
         time_ = seconds{-std::numeric_limits<double>::infinity()};
