@@ -1888,14 +1888,10 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 backwards_cursor.seek(current_point.s);
 
                 // The segment this step integrates into. Standing on the start of a segment (possibly because
-                // backward integration got clamped to it), the cursor's natural resolution names the segment to
-                // our right, which we are leaving; the step goes into the one on our left.
-                auto into_segment_iter = backwards_cursor.base();
-                if (current_point.s == (*into_segment_iter).start()) {
-                    assert(into_segment_iter != traj.path().begin());
-                    --into_segment_iter;
-                }
-                const auto into_segment = *into_segment_iter;
+                // backward integration got clamped to it), the forward cursor names the segment to our right,
+                // which we are leaving; the step goes into the one on our left, which is what a reverse cursor
+                // names. Flip the plain cursor, since flipping a rich one allocates.
+                const auto into_segment = *backwards_cursor.plain().flip();
 
                 // Compute the acceleration we should use at this phase point..
                 const auto [s_ddot_desired, s_ddot_mandated] = [&] {
