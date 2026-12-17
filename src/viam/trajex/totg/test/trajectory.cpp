@@ -591,11 +591,11 @@ BOOST_AUTO_TEST_CASE(cursor_seek_by_advances_position) {
     BOOST_CHECK_CLOSE(s3.configuration(0), 1.5, 0.001);
 }
 
-// Hint optimization correctness tests
+// Cursor seek correctness tests
 
 BOOST_AUTO_TEST_CASE(cursor_seek_within_current_integration_point) {
     // Verify fast path in seek() (lines 258-267 in trajectory.cpp)
-    // When seeking within current integration point, hint should remain valid
+    // When seeking within current integration point, the cursor should stay on that point
     xmatrix<> waypoints = xmatrix<>::from_shape({2, 1});
     waypoints(0, 0) = 0.0;
     waypoints(1, 0) = 5.0;
@@ -648,7 +648,7 @@ BOOST_AUTO_TEST_CASE(cursor_seek_to_adjacent_integration_points) {
 
     auto cursor = traj.create_cursor();
 
-    // Establish hint at point 0 by seeking to t=0.5
+    // Put the cursor on point 0 by seeking to t=0.5
     cursor.seek(trajectory::seconds{0.5});
     auto s1 = cursor.sample();
     BOOST_CHECK_CLOSE(s1.configuration(0), 0.5, 0.001);
@@ -683,7 +683,7 @@ BOOST_AUTO_TEST_CASE(cursor_seek_large_jump) {
 
     auto cursor = traj.create_cursor();
 
-    // Establish hint at point 0 by seeking to t=0.5
+    // Put the cursor on point 0 by seeking to t=0.5
     cursor.seek(trajectory::seconds{0.5});
     auto s1 = cursor.sample();
     BOOST_CHECK_CLOSE(s1.configuration(0), 0.5, 0.001);
@@ -735,6 +735,20 @@ BOOST_AUTO_TEST_CASE(cursor_seek_resolves_the_interval_containing_the_time) {
     for (const double t : {0.5, 0.7, 0.3, 1.5, 0.8, 4.5, 1.25, 2.0, 1.0, 6.0, 5.5, 0.0, 3.75, 3.0, 2.999}) {
         cursor.seek(trajectory::seconds{t});
         BOOST_CHECK_SMALL(cursor.sample().configuration(0) - expected_s(t), 1e-12);
+    }
+
+    // A cursor at a sentinel can be sought back into the trajectory, and must then interpolate in the
+    // interval containing the new time, whatever time it last resolved.
+    for (const double sentinel : {-1.0, 7.0}) {
+        for (const double last_resolved : {0.0, 2.5, 6.0}) {
+            for (const double t : {0.0, 0.5, 2.0, 3.25, 5.5, 6.0}) {
+                cursor.seek(trajectory::seconds{last_resolved});
+                cursor.seek(trajectory::seconds{sentinel});
+                BOOST_REQUIRE((cursor == std::default_sentinel));
+                cursor.seek(trajectory::seconds{t});
+                BOOST_CHECK_SMALL(cursor.sample().configuration(0) - expected_s(t), 1e-12);
+            }
+        }
     }
 }
 

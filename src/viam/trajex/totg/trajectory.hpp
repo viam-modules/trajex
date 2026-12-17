@@ -698,12 +698,12 @@ class trajectory::integration_event_observer : public trajectory::integration_ob
 ///
 /// Cursor for efficient sequential trajectory sampling.
 ///
-/// Maintains position and dual hint state for O(1) amortized sequential access:
-/// - Time hint: Iterator into samples_ vector for O(1) time lookups
-/// - Path hint: Embedded path::cursor::rich for O(1) path geometry queries, reusing its storage
+/// Holds a time and two things that move with it:
+/// - The integration point at or before the time, which starts the interval it interpolates in
+/// - A path::cursor::rich at the interpolated arc length, for path geometry, reusing its storage
 ///
-/// Sequential sampling (the common case) is O(1) amortized because both hints
-/// follow along as the cursor advances through time.
+/// Sequential sampling (the common case) is O(1) amortized because both move only a
+/// little as the cursor advances through time.
 ///
 /// Samplers control cursor advancement to implement different sampling strategies.
 ///
@@ -727,7 +727,7 @@ class trajectory::cursor {
     /// Samples trajectory at current cursor position.
     ///
     /// Interpolates (s, s_dot, s_ddot) from stored samples, then queries path for exact
-    /// geometry at interpolated arc length. Uses dual hints for O(1) amortized access.
+    /// geometry at interpolated arc length. O(1): the cursor holds both.
     ///
     /// @return Sample at current time
     /// @throws std::out_of_range if cursor is at sentinel position or before start
@@ -792,16 +792,15 @@ class trajectory::cursor {
     friend class trajectory;
     VIAM_TRAJEX_TOTG_HIDDEN explicit cursor(const class trajectory* traj);
 
-    // Helper to update path cursor position after time hint is updated
+    // Helper to update path cursor position after point_ is updated
     VIAM_TRAJEX_TOTG_HIDDEN void update_path_cursor_position_(seconds t);
 
     const class trajectory* traj_;
     seconds time_{seconds{0.0}};
 
-    // Hint for O(1) amortized time lookups in integration_points_ vector
-    // Points to the integration point at or before current time_
-    // Maintained by seek/seek_by to avoid repeated binary searches
-    std::vector<integration_point>::const_iterator time_hint_;
+    // The integration point at or before time_, which starts the interval we interpolate in. At a
+    // sentinel it is the first or last point, which contain everything before or after the trajectory.
+    std::vector<integration_point>::const_iterator point_;
 
     // Path cursor for O(1) amortized path geometry queries
     // Positioned at interpolated arc length corresponding to current time_

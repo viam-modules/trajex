@@ -332,7 +332,7 @@ BOOST_AUTO_TEST_CASE(backward_integration_across_multiple_segments) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(hint_optimization_forward_sequential) {
+BOOST_AUTO_TEST_CASE(forward_sequential_traversal) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
 
@@ -342,11 +342,11 @@ BOOST_AUTO_TEST_CASE(hint_optimization_forward_sequential) {
 
     path::cursor cursor = p.create_cursor();
 
-    // Sequential forward access should benefit from hints
+    // Sequential forward access moves the cursor's segment one neighbour at a time
     // We can't measure performance directly, but verify correctness
     const double step = 0.1;
     while (cursor != cursor.end()) {
-        // Verify queries work correctly (hint must be valid)
+        // Verify queries work correctly (the segment must contain the position)
         auto config = cursor.configuration();
         BOOST_CHECK_EQUAL(config.shape(0), 2U);
 
@@ -475,7 +475,7 @@ BOOST_AUTO_TEST_CASE(large_jumps_across_many_segments) {
     path::cursor cursor = p.create_cursor();
 
     // Perform large non-sequential jumps and verify correctness
-    // These jumps exercise the binary search fallback in update_hint()
+    // These jumps exercise the binary search fallback in update_segment_()
 
     // Jump to near end
     const arc_length pos1 = p.length() * 0.9;
@@ -1191,7 +1191,7 @@ BOOST_AUTO_TEST_CASE(rich_copy_has_independent_storage) {
     check_exactly_equal(plain.configuration(), {original_configuration.data(), original_configuration.size()});
 }
 
-// The cursor resolves each position through its hint, and path::operator() resolves it from scratch
+// The cursor moves its segment from the one it held, and path::operator() resolves it from scratch
 // with its own search. Over a long, seeded walk of seeks, the two must agree on the segment, for plain
 // and rich cursors alike. The walk mixes steps within a segment and into its neighbours, hops of a few
 // segments, jumps anywhere, and positions exactly on segment starts and both ends, where the boundary
@@ -1373,6 +1373,44 @@ BOOST_AUTO_TEST_CASE(sentinels_lie_beyond_both_ends) {
     reverse.seek(p.length() + arc_length{1.0});
     BOOST_TEST((std::default_sentinel == reverse));
     BOOST_TEST(static_cast<double>(reverse.position()) == std::numeric_limits<double>::infinity());
+}
+
+// A cursor at a sentinel can be sought back onto the path, and must then see the segment it would have
+// seen had it never left. Saturating parks its segment on the first or last one, whatever position it
+// left from, and the seek back moves from there. Both directions, from both sentinels, after leaving from
+// several positions, onto interiors, boundaries and both ends.
+BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    const double length = static_cast<double>(p.length());
+
+    std::vector<double> positions{0.0, length, 0.5 * (starts[3] + starts[4]), 0.5 * (starts[30] + starts[31])};
+    for (std::size_t i = 1; i < starts.size(); i += 5) {
+        positions.push_back(starts[i]);
+    }
+
+    for (const double sentinel : {-1.0, length + 1.0}) {
+        for (const double last_resolved : {0.0, starts[10], length}) {
+            for (const double s : positions) {
+                auto forward = p.create_cursor(arc_length{last_resolved});
+                forward.seek(arc_length{sentinel});
+                BOOST_REQUIRE((forward == std::default_sentinel));
+                forward.seek(arc_length{s});
+                BOOST_TEST(static_cast<double>((*forward).start()) == static_cast<double>(p(arc_length{s}).start()),
+                           "forward sentinel=" << sentinel << " from=" << last_resolved << " s=" << s);
+
+                auto reverse = p.create_cursor(arc_length{last_resolved}).flip();
+                reverse.seek(arc_length{sentinel});
+                BOOST_REQUIRE((reverse == std::default_sentinel));
+                reverse.seek(arc_length{s});
+                BOOST_TEST(static_cast<double>((*reverse).start()) == expected_reverse_start(starts, s),
+                           "reverse sentinel=" << sentinel << " from=" << last_resolved << " s=" << s);
+            }
+        }
+    }
 }
 
 // Flipping keeps the position exactly and changes only which side of a boundary the cursor sees.

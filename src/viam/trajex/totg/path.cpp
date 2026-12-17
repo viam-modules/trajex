@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -19,7 +20,7 @@
 #include <xtensor/xnorm.hpp>
 #endif
 
-#include <viam/trajex/totg/private/hinted_partition_point.hpp>
+#include <viam/trajex/totg/private/cursor.hpp>
 #include <viam/trajex/totg/trajectory.hpp>
 #include <viam/trajex/totg/waypoint_accumulator.hpp>
 #include <viam/trajex/types/angles.hpp>
@@ -919,22 +920,21 @@ xvector<> path::curvature(arc_length s) const {
 }
 
 // TOOD: This clamping is sort of weird. I think it should either throw, or decay to the singular end cursor.
+//
+// The first segment contains the start of the path, so the cursor starts there, as if it had been at
+// the start and then sought to its position.
 template <path::cursor_direction D>
 path::basic_cursor<D>::basic_cursor(const class path* p, arc_length s)
-    : path_{p}, position_{std::clamp(s, arc_length{0.0}, p->length())}, hint_{path_->begin()} {
+    : path_{p}, position_{std::clamp(s, arc_length{0.0}, p->length())}, segment_{path_->begin()} {
     if (path_->empty()) {
         throw std::invalid_argument{"Cannot create cursor for empty path"};
     }
-    update_hint_();
+    update_segment_(position_ <=> arc_length{0.0});
 }
 
 template <path::cursor_direction D>
-path::basic_cursor<D>::basic_cursor(const class path* p, arc_length s, path::const_iterator hint) noexcept
-    : path_{p}, position_{s}, hint_{hint} {
-    if (*this != end()) {
-        update_hint_();
-    }
-}
+path::basic_cursor<D>::basic_cursor(const class path* p, arc_length s, path::const_iterator containing) noexcept
+    : path_{p}, position_{s}, segment_{containing} {}
 
 template <path::cursor_direction D>
 const path& path::basic_cursor<D>::path() const noexcept {
@@ -948,7 +948,8 @@ arc_length path::basic_cursor<D>::position() const noexcept {
 
 template <path::cursor_direction D>
 path::segment::view path::basic_cursor<D>::operator*() const {
-    return *hint_;
+    assert(*this != end());
+    return *segment_;
 }
 
 template <path::cursor_direction D>
@@ -956,18 +957,23 @@ path::basic_cursor<D>& path::basic_cursor<D>::seek(arc_length s) noexcept {
     // Use +/-infinity sentinels to signal out-of-bounds positions, allowing the cursor to
     // continue operating without throwing exceptions. This is important for algorithms that
     // might overstep slightly and need to detect saturation. The sentinels are detectable
-    // via comparison with end().
+    // via comparison with end(). The segment moves to the first or last one, which contain
+    // everything before or after the path, so that it always contains the position and a
+    // seek back onto the path can start from it.
     if (s < arc_length{0.0}) {
         position_ = arc_length{-std::numeric_limits<double>::infinity()};
-    } else if (s > path_->length()) {
+        segment_ = path_->begin();
+        return *this;
+    }
+    if (s > path_->length()) {
         position_ = arc_length{std::numeric_limits<double>::infinity()};
-    } else {
-        position_ = s;
+        segment_ = std::prev(path_->end());
+        return *this;
     }
 
-    if (*this != end()) {
-        update_hint_();
-    }
+    const auto motion = s <=> position_;
+    position_ = s;
+    update_segment_(motion);
     return *this;
 }
 
@@ -991,7 +997,7 @@ path::const_iterator path::basic_cursor<D>::base() const noexcept {
     if (*this == end()) {
         return path_->end();
     }
-    return hint_;
+    return segment_;
 }
 
 template <path::cursor_direction D>
@@ -1005,7 +1011,7 @@ void path::basic_cursor<D>::configuration(std::span<double> out) const {
         throw std::out_of_range{"Cannot query cursor at sentinel position"};
     }
 
-    auto view = *hint_;
+    auto view = *segment_;
     view.configuration(position_, out);
 }
 
@@ -1015,7 +1021,7 @@ void path::basic_cursor<D>::tangent(std::span<double> out) const {
         throw std::out_of_range{"Cannot query cursor at sentinel position"};
     }
 
-    auto view = *hint_;
+    auto view = *segment_;
     view.tangent(position_, out);
 }
 
@@ -1025,7 +1031,7 @@ void path::basic_cursor<D>::curvature(std::span<double> out) const {
         throw std::out_of_range{"Cannot query cursor at sentinel position"};
     }
 
-    auto view = *hint_;
+    auto view = *segment_;
     view.curvature(position_, out);
 }
 
@@ -1055,11 +1061,23 @@ auto path::basic_cursor<D>::enrich() const -> rich {
     return rich{*this};
 }
 
-// The hint we hand over is this direction's segment, which is the other direction's too except on a
-// boundary, where the other one is its neighbour. Either way its search ends within a step.
+// The two directions see the same segment everywhere except exactly on a boundary between two segments,
+// where the forward cursor sees the one starting there and the reverse cursor the one ending there. Each
+// boundary is stored once, as the next segment's start, so the comparison is exact. A sentinel position
+// equals no bound, and the first and last segments have no neighbour to step to.
 template <path::cursor_direction D>
 auto path::basic_cursor<D>::flip() const -> flipped {
-    return flipped{path_, position_, hint_};
+    auto containing = segment_;
+    if constexpr (D == cursor_direction::k_forward) {
+        if (containing != path_->begin() && position_ == (*containing).start()) {
+            --containing;
+        }
+    } else {
+        if (std::next(containing) != path_->end() && position_ == (*containing).end()) {
+            ++containing;
+        }
+    }
+    return flipped{path_, position_, containing};
 }
 
 template <path::cursor_direction D>
@@ -1093,7 +1111,7 @@ void path::basic_cursor<D>::rich::invalidate_() noexcept {
 
 // The integration loop seeks to each step's start, which is usually where the previous step's probe
 // left the cursor, so a seek that does not move the cursor keeps the cache. The segment needs no
-// check of its own, since the hint does not move when the position does not.
+// check of its own, since the segment does not move when the position does not.
 template <path::cursor_direction D>
 auto path::basic_cursor<D>::rich::seek(arc_length s) noexcept -> rich& {
     const auto before = this->position();
@@ -1180,28 +1198,20 @@ void path::basic_cursor<D>::rich::curvature(std::span<double> out) const {
     std::copy_n(cached.data(), cached.size(), out.data());
 }
 
+// The cursor's segment is the one containing its position: the last one starting at or before it. A
+// position on a boundary belongs to the segment the cursor is about to move into, which for a forward
+// cursor is the one starting there and for a reverse cursor the one ending there, so the reverse cursor's
+// test is strict.
 template <path::cursor_direction D>
-void path::basic_cursor<D>::update_hint_() noexcept {
-    // The hint is the segment containing the current position: the last one starting at or before it,
-    // one before the partition point of `start <= position`. A position on a boundary therefore belongs
-    // to the segment starting there, the one a forward cursor is about to move into. A reverse cursor is
-    // about to move into the segment ending there, the last one starting strictly before the position,
-    // so it partitions on `start < position` instead. At the path's end no segment starts after the
-    // position, so either way the partition point is the end of the segments and the last segment owns
-    // its endpoint. At the path's start a reverse cursor finds no segment starting before the position,
-    // and the clamp below gives the first segment, the only one there is. Searching from the segment
-    // after the hint makes a seek that stays in the current segment, or moves into either neighbour, cost
-    // a constant number of comparisons, which is the common case during integration.
-    const auto& segments = path_->segments_;
-    const auto is_owner_or_earlier = [s = position_](arc_length start) {
+void path::basic_cursor<D>::update_segment_(std::partial_ordering motion) noexcept {
+    const auto contains_or_precedes = [s = position_](arc_length start) {
         if constexpr (D == cursor_direction::k_forward) {
             return start <= s;
         } else {
             return start < s;
         }
     };
-    const auto after_position = hinted_partition_point(segments, std::next(hint_.it_), is_owner_or_earlier, &positioned_segment::start);
-    hint_ = const_iterator{path_, (after_position == segments.begin()) ? after_position : std::prev(after_position)};
+    segment_ = const_iterator{path_, seek_from(path_->segments_, segment_.it_, motion, contains_or_precedes, &positioned_segment::start)};
 }
 
 template class path::basic_cursor<path::cursor_direction::k_forward>;

@@ -25,7 +25,7 @@
 #endif
 
 #include <viam/trajex/totg/path.hpp>
-#include <viam/trajex/totg/private/hinted_partition_point.hpp>
+#include <viam/trajex/totg/private/cursor.hpp>
 #include <viam/trajex/totg/private/phase_plane_slope.hpp>
 #include <viam/trajex/totg/uniform_sampler.hpp>
 #include <viam/trajex/types/arc_length.hpp>
@@ -2397,9 +2397,9 @@ trajectory::cursor trajectory::create_cursor() const {
 }
 
 trajectory::cursor::cursor(const class trajectory* traj)
-    : traj_{traj}, time_hint_{traj->integration_points_.begin()}, path_cursor_{traj->path_.create_cursor().enrich()} {
+    : traj_{traj}, point_{traj->integration_points_.begin()}, path_cursor_{traj->path_.create_cursor().enrich()} {
     // Constructor initializes cursor at trajectory start (t=0, s=0)
-    // time_hint_ points to first integration point (if any)
+    // point_ points to first integration point (if any)
     // path_cursor_ is at arc length 0 by default
 }
 
@@ -2422,12 +2422,11 @@ void trajectory::cursor::sample(struct trajectory::sample& into) const {
         throw std::out_of_range{"Cannot sample cursor at sentinel position"};
     }
 
-    assert(time_hint_ != traj_->get_integration_points().end());
-    assert(time_hint_->time <= time_);
+    assert(point_ != traj_->get_integration_points().end());
+    assert(point_->time <= time_);
 
-    // Use the time hint for O(1) lookup of the integration point at or before current time.
-    // The hint is maintained by seek() to always point to the correct interval.
-    const integration_point& p0 = *time_hint_;
+    // The cursor holds the integration point at or before the current time, kept by seek().
+    const integration_point& p0 = *point_;
 
     // Interpolate path space (s, s_dot, s_ddot) using piecewise constant acceleration between
     // integration points. This is the standard kinematic model: constant acceleration
@@ -2476,15 +2475,15 @@ void trajectory::cursor::sample(struct trajectory::sample& into) const {
 }
 
 void trajectory::cursor::update_path_cursor_position_(seconds t) {
-    // Postcondition: seek() must position time_hint_ correctly
-    assert(time_hint_ != traj_->get_integration_points().end());
-    assert(time_hint_->time <= t);
+    // Postcondition: seek() must position point_ correctly
+    assert(point_ != traj_->get_integration_points().end());
+    assert(point_->time <= t);
 
-    // Interpolate arc length at time t using constant acceleration motion from time_hint_
+    // Interpolate arc length at time t using constant acceleration motion from point_
     // s(t) = s0 + s_dot0 * dt + 0.5 * s_ddot0 * dt^2
     // This assumes piecewise constant acceleration between TOTG integration points
 
-    const auto& p0 = *time_hint_;
+    const auto& p0 = *point_;
     const auto dt = (t - p0.time);
     const auto s_interp = p0.s + (p0.s_dot * dt) + (0.5 * p0.s_ddot * dt * dt);
 
@@ -2500,29 +2499,28 @@ void trajectory::cursor::update_path_cursor_position_(seconds t) {
 trajectory::cursor& trajectory::cursor::seek(seconds t) {
     // Use +/-infinity sentinels for out-of-bounds positions, matching the pattern used by
     // path::cursor. This allows algorithms to detect when they've stepped beyond trajectory
-    // bounds without throwing exceptions on every overstep.
+    // bounds without throwing exceptions on every overstep. As there, point_ moves to the
+    // first or last integration point, so that it always contains the time and a seek back
+    // into the trajectory can start from it.
+    const auto& points = traj_->get_integration_points();
     if (t < seconds{0.0}) {
         time_ = seconds{-std::numeric_limits<double>::infinity()};
+        point_ = points.begin();
         return *this;
     }
     if (t > traj_->duration()) {
         time_ = seconds{std::numeric_limits<double>::infinity()};
+        point_ = std::prev(points.end());
         return *this;
     }
 
+    assert(point_ != points.end());
+
+    // point_ is the integration point at or before the current time, which starts the interval we
+    // interpolate in.
+    const auto motion = t.count() <=> time_.count();
     time_ = t;
-
-    assert(time_hint_ != traj_->get_integration_points().end());
-
-    // The hint is the integration point at or before the current time, which starts the interval
-    // we interpolate in. That is the last point with `time <= t`, one before the partition point
-    // of that predicate. Searching from the point after the hint makes a seek that stays in the
-    // current interval, or moves into either neighbour, cost a constant number of comparisons, which
-    // is the common case during sampling. A point before the first one is clamped to it.
-    const auto& points = traj_->get_integration_points();
-    const auto after_t =
-        hinted_partition_point(points, std::next(time_hint_), [t](seconds time) { return time <= t; }, &integration_point::time);
-    time_hint_ = (after_t == points.begin()) ? after_t : std::prev(after_t);
+    point_ = seek_from(points, point_, motion, [t](seconds time) { return time <= t; }, &integration_point::time);
 
     update_path_cursor_position_(t);
     return *this;
