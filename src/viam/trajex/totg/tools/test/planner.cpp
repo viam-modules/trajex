@@ -309,6 +309,26 @@ BOOST_AUTO_TEST_CASE(outcome_keeps_stash_alive_after_planner) {
     BOOST_CHECK(stashed.expired());
 }
 
+// The planner keeps its own reference to the stash, so data it stashed outlives execute() for as
+// long as the planner does, even when the decider discards both outcomes.
+BOOST_AUTO_TEST_CASE(RSDK_15055_planner_keeps_stash_alive_after_execute) {
+    std::weak_ptr<xmatrix<>> stashed;
+    std::optional<planner<test_receiver>> p;
+    p.emplace(simple_config());
+    p->with_waypoint_provider([&stashed](auto& p) {
+         auto data = p.stash(xmatrix<>{{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}});
+         stashed = data;
+         return waypoint_accumulator{*data};
+     }).with_totg([](const auto&, test_receiver& acc, const waypoint_accumulator&, trajectory&&, auto) { acc.segment_count++; });
+
+    auto result = p->execute([](const auto&, auto totg, const auto&) { return std::move(totg.receiver); });
+
+    BOOST_REQUIRE(result.has_value());
+    BOOST_CHECK(!stashed.expired());
+    p.reset();
+    BOOST_CHECK(stashed.expired());
+}
+
 BOOST_AUTO_TEST_CASE(segment_totg_false_passes_unsegmented_to_totg) {
     int totg_segments_seen = 0;
     int legacy_segments_seen [[maybe_unused]] = 0;

@@ -414,11 +414,13 @@ class planner : public planner_base {
         auto totg_outcome = run_totg_(totg_segments);
         auto legacy_outcome = run_legacy_(segments);
 
-        // Both outcomes share the stash. The planner itself has no further use for it.
+        // Copy the stash into the outcomes rather than moving it. stash() promises that stashed data
+        // lives until the planner and every outcome it produced are destroyed, so the planner must
+        // keep its reference.
 #if defined(VIAM_TRAJEX_LEGACY_ENABLED)
         legacy_outcome.stash = stashed_;
 #endif
-        totg_outcome.stash = std::move(stashed_);
+        totg_outcome.stash = stashed_;
 
         return std::forward<Decider>(decider)(*this, std::move(totg_outcome), std::move(legacy_outcome));
     }
