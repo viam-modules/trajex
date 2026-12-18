@@ -702,8 +702,9 @@ BOOST_AUTO_TEST_CASE(cursor_seek_large_jump) {
 // The tests above move at constant velocity, where interpolating from the wrong integration point
 // lands on the same line and gives the right answer anyway. Here every interval has its own
 // parabola, alternating s_ddot between +1 and -1, so a seek that resolves to the wrong interval
-// reads the wrong position. The seeks stay in an interval, step to each neighbour, land exactly on
-// integration points and the ends, and jump both ways.
+// reads the wrong position. Exactly on an integration point the position is the same from either
+// interval, so we check the acceleration too, which flips sign there. The seeks stay in an interval,
+// step to each neighbour, land exactly on integration points and the ends, and jump both ways.
 BOOST_AUTO_TEST_CASE(cursor_seek_resolves_the_interval_containing_the_time) {
     constexpr int k_intervals = 6;
 
@@ -715,6 +716,10 @@ BOOST_AUTO_TEST_CASE(cursor_seek_resolves_the_interval_containing_the_time) {
         const bool accelerating = (static_cast<int>(whole) % 2) == 0;
         return (whole / 2.0) + (accelerating ? 0.5 * u * u : u - (0.5 * u * u));
     };
+
+    // The path is a single line with unit tangent, so the joint acceleration is s_ddot, which comes
+    // from the integration point at or before t.
+    const auto expected_s_ddot = [](double t) { return (static_cast<int>(std::floor(t)) % 2) == 0 ? 1.0 : -1.0; };
 
     xmatrix<> waypoints = xmatrix<>::from_shape({2, 1});
     waypoints(0, 0) = 0.0;
@@ -734,19 +739,23 @@ BOOST_AUTO_TEST_CASE(cursor_seek_resolves_the_interval_containing_the_time) {
     auto cursor = traj.create_cursor();
     for (const double t : {0.5, 0.7, 0.3, 1.5, 0.8, 4.5, 1.25, 2.0, 1.0, 6.0, 5.5, 0.0, 3.75, 3.0, 2.999}) {
         cursor.seek(trajectory::seconds{t});
-        BOOST_CHECK_SMALL(cursor.sample().configuration(0) - expected_s(t), 1e-12);
+        const auto sample = cursor.sample();
+        BOOST_CHECK_SMALL(sample.configuration(0) - expected_s(t), 1e-12);
+        BOOST_CHECK_EQUAL(sample.acceleration(0), expected_s_ddot(t));
     }
 
     // A cursor at a sentinel can be sought back into the trajectory, and must then interpolate in the
-    // interval containing the new time, whatever time it last resolved.
-    for (const double sentinel : {-1.0, 7.0}) {
+    // interval containing the new time, whatever time it last resolved. A NaN time also leaves a sentinel.
+    for (const double sentinel : {-1.0, 7.0, std::numeric_limits<double>::quiet_NaN()}) {
         for (const double last_resolved : {0.0, 2.5, 6.0}) {
             for (const double t : {0.0, 0.5, 2.0, 3.25, 5.5, 6.0}) {
                 cursor.seek(trajectory::seconds{last_resolved});
                 cursor.seek(trajectory::seconds{sentinel});
                 BOOST_REQUIRE((cursor == std::default_sentinel));
                 cursor.seek(trajectory::seconds{t});
-                BOOST_CHECK_SMALL(cursor.sample().configuration(0) - expected_s(t), 1e-12);
+                const auto sample = cursor.sample();
+                BOOST_CHECK_SMALL(sample.configuration(0) - expected_s(t), 1e-12);
+                BOOST_CHECK_EQUAL(sample.acceleration(0), expected_s_ddot(t));
             }
         }
     }

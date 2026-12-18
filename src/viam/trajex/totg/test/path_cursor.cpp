@@ -1379,7 +1379,8 @@ BOOST_AUTO_TEST_CASE(sentinels_lie_beyond_both_ends) {
 // A cursor at a sentinel can be sought back onto the path, and must then see the segment it would have
 // seen had it never left. Saturating parks its segment on the first or last one, whatever position it
 // left from, and the seek back starts there. We check both directions and both sentinels, leaving from
-// several positions and returning to interiors, boundaries and both ends.
+// several positions and returning to interiors, boundaries and both ends. A NaN target also leaves the
+// cursor at a sentinel, and compares unordered with whatever comes next, so it gets the same treatment.
 BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
@@ -1393,7 +1394,7 @@ BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment)
         positions.push_back(starts[i]);
     }
 
-    for (const double sentinel : {-1.0, length + 1.0}) {
+    for (const double sentinel : {-1.0, length + 1.0, std::numeric_limits<double>::quiet_NaN()}) {
         for (const double last_resolved : {0.0, starts[10], length}) {
             for (const double s : positions) {
                 auto forward = p.create_cursor(arc_length{last_resolved});
@@ -1412,6 +1413,36 @@ BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment)
             }
         }
     }
+}
+
+// A cursor created at NaN, or a rich cursor sought to it, is at a sentinel, and its next seek must still
+// find the segment containing the target. The target sits in the last segment, as far as a wrong answer
+// from the first segment could be.
+BOOST_AUTO_TEST_CASE(nan_positions_seek_back_to_the_expected_segment) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    const arc_length nan{std::numeric_limits<double>::quiet_NaN()};
+    const arc_length target{0.5 * (starts.back() + static_cast<double>(p.length()))};
+
+    auto created = p.create_cursor(nan);
+    BOOST_REQUIRE((created == std::default_sentinel));
+    created.seek(target);
+    BOOST_TEST(static_cast<double>((*created).start()) == starts.back());
+
+    auto forward_rich = p.create_cursor().enrich();
+    forward_rich.seek(nan);
+    BOOST_REQUIRE((forward_rich == std::default_sentinel));
+    forward_rich.seek(target);
+    BOOST_TEST(static_cast<double>((*forward_rich).start()) == starts.back());
+
+    auto reverse_rich = p.create_cursor().flip().enrich();
+    reverse_rich.seek(nan);
+    BOOST_REQUIRE((reverse_rich == std::default_sentinel));
+    reverse_rich.seek(target);
+    BOOST_TEST(static_cast<double>((*reverse_rich).start()) == starts.back());
 }
 
 // Flipping keeps the position exactly and changes only which side of a boundary the cursor sees.
@@ -1447,6 +1478,61 @@ BOOST_AUTO_TEST_CASE(flip_keeps_the_position_and_changes_only_the_boundary_side)
         BOOST_TEST((reverse == std::default_sentinel));
         BOOST_TEST(static_cast<double>(reverse.position()) == static_cast<double>(forward.position()));
         BOOST_TEST((reverse.flip() == std::default_sentinel));
+    }
+}
+
+// A flipped sentinel is a sentinel of the other direction, and must seek back onto the path like any
+// other. Both directions, from both sentinels, onto interiors, a boundary and both ends.
+BOOST_AUTO_TEST_CASE(flipped_sentinels_seek_back_to_the_expected_segment) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const path p = make_zigzag_path();
+    const auto starts = segment_starts(p);
+    const double length = static_cast<double>(p.length());
+
+    for (const double sentinel : {-1.0, length + 1.0}) {
+        for (const double s : {0.0, length, 0.5 * (starts[3] + starts[4]), starts[7], 0.5 * (starts[30] + starts[31])}) {
+            auto forward = p.create_cursor();
+            forward.seek(arc_length{sentinel});
+            auto reverse = forward.flip();
+            BOOST_REQUIRE((reverse == std::default_sentinel));
+            reverse.seek(arc_length{s});
+            BOOST_TEST(static_cast<double>((*reverse).start()) == expected_reverse_start(starts, s),
+                       "reverse sentinel=" << sentinel << " s=" << s);
+
+            auto from_reverse = p.create_cursor().flip();
+            from_reverse.seek(arc_length{sentinel});
+            auto flipped_forward = from_reverse.flip();
+            BOOST_REQUIRE((flipped_forward == std::default_sentinel));
+            flipped_forward.seek(arc_length{s});
+            BOOST_TEST(static_cast<double>((*flipped_forward).start()) == static_cast<double>(p(arc_length{s}).start()),
+                       "forward sentinel=" << sentinel << " s=" << s);
+        }
+    }
+}
+
+// On a one-segment path, both of flip()'s end guards apply to the same segment, and every position, both
+// ends included, belongs to that segment in either direction.
+BOOST_AUTO_TEST_CASE(one_segment_path_has_one_segment_in_both_directions) {
+    using namespace viam::trajex::totg;
+    using viam::trajex::arc_length;
+
+    const xmatrix<> waypoints = {{0.0, 0.0}, {1.0, 0.0}};
+    const path p = path::create(waypoints);
+    BOOST_REQUIRE_EQUAL(p.size(), 1U);
+
+    const double length = static_cast<double>(p.length());
+    for (const double s : {0.0, 0.5 * length, length}) {
+        const auto forward = p.create_cursor(arc_length{s});
+        const auto reverse = forward.flip();
+        BOOST_TEST(static_cast<double>((*forward).start()) == 0.0, "s=" << s);
+        BOOST_TEST(static_cast<double>((*reverse).start()) == 0.0, "s=" << s);
+        BOOST_TEST(static_cast<double>((*reverse.flip()).start()) == 0.0, "s=" << s);
+
+        auto sought = p.create_cursor().flip();
+        sought.seek(arc_length{s});
+        BOOST_TEST(static_cast<double>((*sought).start()) == 0.0, "s=" << s);
     }
 }
 

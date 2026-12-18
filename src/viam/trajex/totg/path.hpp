@@ -753,7 +753,7 @@ class path::const_iterator {
 /// into, so `cursor` sees the segment after a boundary and `reverse_cursor` the one before it. At the end
 /// of the path in its direction of travel there is nothing to move into, and a cursor takes the only
 /// segment there is. `flip()` gives the other direction's view at the same position, which on a boundary
-/// is the side the cursor arrived through.
+/// is the segment on the other side.
 ///
 /// **Not a reverse iterator**: A `reverse_cursor` uses the path's own arc length and orientation.
 /// `position()`, `seek()` and the geometry queries mean the same thing in both directions, and the
@@ -921,8 +921,8 @@ class path::basic_cursor {
     ///
     /// Gets a cursor for the opposite direction of travel at exactly this position.
     ///
-    /// Inside a segment it sees the same segment. On a boundary it sees the other one, the
-    /// side this cursor arrived through. A cursor at a sentinel flips to one at the same
+    /// Inside a segment it sees the same segment. On a boundary it sees the segment on the
+    /// other side. A cursor at a sentinel flips to one at the same
     /// sentinel. Flipping twice returns to this cursor's view.
     ///
     /// @return Cursor for the opposite direction at this position
@@ -1100,6 +1100,11 @@ class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
     [[nodiscard]] basic_cursor plain() const;
 
     ///
+    /// The rich cursor type for the opposite direction of travel.
+    ///
+    using flipped = typename basic_cursor::flipped::rich;
+
+    ///
     /// Gets a rich cursor for the opposite direction of travel at exactly this position.
     ///
     /// The result allocates its own storage and starts with an empty cache. For a one-off look at
@@ -1107,7 +1112,7 @@ class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
     ///
     /// @return Rich cursor for the opposite direction at this position
     ///
-    [[nodiscard]] typename flipped::rich flip() const;
+    [[nodiscard]] flipped flip() const;
 
     ///
     /// Seeks to specific arc length position, discarding cached geometry unless the position is
@@ -1226,6 +1231,8 @@ static_assert(rich_cursor_like<path::reverse_cursor::rich>);
 static_assert(!rich_cursor_like<path::reverse_cursor>);
 static_assert(std::same_as<path::cursor::flipped, path::reverse_cursor>);
 static_assert(std::same_as<path::reverse_cursor::flipped, path::cursor>);
+static_assert(std::same_as<path::cursor::rich::flipped, path::reverse_cursor::rich>);
+static_assert(std::same_as<path::reverse_cursor::rich::flipped, path::cursor::rich>);
 
 ///
 /// ADL-findable end sentinel for cursors.

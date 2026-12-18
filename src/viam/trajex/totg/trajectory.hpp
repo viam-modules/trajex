@@ -701,8 +701,8 @@ class trajectory::integration_event_observer : public trajectory::integration_ob
 /// Holds a time, the integration point that starts the interval containing it, and a
 /// path::cursor::rich at the interpolated arc length, whose storage is reused for path geometry.
 ///
-/// Both move only a little as the cursor advances through time, so sequential sampling (the
-/// common case) is O(1) amortized.
+/// A seek that stays on the same integration point or moves to a neighbouring one costs constant
+/// time. A longer one searches the integration points, in O(log n).
 ///
 /// Samplers control cursor advancement to implement different sampling strategies.
 ///

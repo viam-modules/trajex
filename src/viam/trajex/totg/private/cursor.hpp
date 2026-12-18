@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cassert>
 #include <compare>
 #include <functional>
 #include <iterator>
@@ -18,10 +17,11 @@ namespace viam::trajex::totg {
 // element owns a target equal to a key.
 //
 // A target that did not move costs nothing. Staying in the same element costs one evaluation of `pred`, and
-// moving to a neighbour costs two. Anything further bisects the whole range.
+// moving to a neighbour costs two. Anything further bisects the whole range, and so does an unordered
+// `motion`, which a NaN on either side produces.
 //
-// Preconditions: `r` is non-empty and partitioned by `pred` under `proj`, `current` contained the previous
-// target, and `motion` is ordered.
+// Preconditions: `r` is non-empty and partitioned by `pred` under `proj`, and `current` contained the
+// previous target.
 //
 // Note: This is private to the cursor implementations - not part of public API.
 template <std::ranges::random_access_range R,
@@ -29,7 +29,6 @@ template <std::ranges::random_access_range R,
           std::indirect_unary_predicate<std::projected<std::ranges::iterator_t<R>, Proj>> Pred>
 constexpr std::ranges::borrowed_iterator_t<R> seek_from(
     R&& r, std::ranges::iterator_t<R> current, std::partial_ordering motion, Pred pred, Proj proj = {}) {
-    assert(motion != std::partial_ordering::unordered);
     if (motion == std::partial_ordering::equivalent) {
         return current;
     }
@@ -57,7 +56,7 @@ constexpr std::ranges::borrowed_iterator_t<R> seek_from(
         if (right_fails()) {
             return left;
         }
-    } else {
+    } else if (motion == std::partial_ordering::less) {
         if (left_holds()) {
             return left;
         }
@@ -68,11 +67,12 @@ constexpr std::ranges::borrowed_iterator_t<R> seek_from(
         }
     }
 
-    // The target is further than a neighbour. We know which side of the gap it is on, but we bisect the
-    // whole range anyway. Sampling lands here on nearly every seek, with consecutive targets close together.
-    // A whole-range bisection probes the same elements for nearby targets, so they stay in cache. A bisection
-    // bounded by the gap probes elements the previous seek never touched, and measured as much as 14% slower
-    // in sampling on large paths.
+    // The target is further than a neighbour, or the motion is unordered and says nothing about where it
+    // went. Either way we bisect the whole range, even when we know which side of the gap the target is on.
+    // Sampling lands here on nearly every seek, with consecutive targets close together. A whole-range
+    // bisection probes the same elements for nearby targets, so they stay in cache. A bisection bounded by
+    // the gap probes elements the previous seek never touched, and measured as much as 14% slower in
+    // sampling on large paths.
     //
     // The first element holds by convention, as in `left_holds`, so the bisection starts after it. The
     // partition point then always has an element before it, and a target before every key, such as the

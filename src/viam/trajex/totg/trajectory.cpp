@@ -2499,7 +2499,10 @@ trajectory::cursor& trajectory::cursor::seek(seconds t) {
     // first or last integration point. It then still contains the time, and a seek back into
     // the trajectory starts from it.
     const auto& points = traj_->get_integration_points();
-    if (t < seconds{0.0}) {
+
+    // Negated so that a NaN time, which fails every comparison, parks here too instead of reaching the
+    // interpolation below.
+    if (!(t >= seconds{0.0})) {
         time_ = seconds{-std::numeric_limits<double>::infinity()};
         point_ = points.begin();
         return *this;

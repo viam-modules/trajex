@@ -1081,8 +1081,8 @@ auto path::basic_cursor<D>::flip() const -> flipped {
 }
 
 template <path::cursor_direction D>
-auto path::basic_cursor<D>::rich::flip() const -> typename flipped::rich {
-    return typename flipped::rich{basic_cursor::flip()};
+auto path::basic_cursor<D>::rich::flip() const -> flipped {
+    return flipped{basic_cursor::flip()};
 }
 
 template <path::cursor_direction D>
