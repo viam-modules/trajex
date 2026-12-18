@@ -1498,30 +1498,24 @@ BOOST_AUTO_TEST_CASE(reverse_cursor_resolves_the_expected_segment_over_a_walk) {
     path::reverse_cursor::rich rich = p.create_cursor(p.length()).flip().enrich();
     for (int step = 0; step < 5000; ++step) {
         const double from = static_cast<double>(plain.position());
-        double s = from;
-        bool relative = false;
-        switch (kind(rng)) {
-            case 0:
-                s = from - (0.3 * mean_segment * unit(rng));
-                relative = true;
-                break;
-            case 1:
-                s = from - (4.0 * mean_segment * unit(rng));
-                relative = true;
-                break;
-            case 2:
-                s = length * (0.5 + (0.5 * unit(rng)));
-                break;
-            case 3:
-                s = starts[segment(rng)];
-                break;
-            case 4:
-                s = 0.0;
-                break;
-            default:
-                s = length;
-                break;
-        }
+        const int step_kind = kind(rng);
+        const bool relative = (step_kind == 0) || (step_kind == 1);
+        double s = [&] {
+            switch (step_kind) {
+                case 0:
+                    return from - (0.3 * mean_segment * unit(rng));
+                case 1:
+                    return from - (4.0 * mean_segment * unit(rng));
+                case 2:
+                    return length * (0.5 + (0.5 * unit(rng)));
+                case 3:
+                    return starts[segment(rng)];
+                case 4:
+                    return 0.0;
+                default:
+                    return length;
+            }
+        }();
         s = std::clamp(s, 0.0, length);
 
         if (relative) {
