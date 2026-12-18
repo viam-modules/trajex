@@ -25,6 +25,7 @@
 #endif
 
 #include <viam/trajex/totg/path.hpp>
+#include <viam/trajex/totg/private/cursor.hpp>
 #include <viam/trajex/totg/private/phase_plane_slope.hpp>
 #include <viam/trajex/totg/uniform_sampler.hpp>
 #include <viam/trajex/types/arc_length.hpp>
@@ -1886,15 +1887,11 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 const auto& current_point = backwards_points.back();
                 backwards_cursor.seek(current_point.s);
 
-                // The segment this step integrates into. Standing on the start of a segment (possibly because
-                // backward integration got clamped to it), the cursor's natural resolution names the segment to
-                // our right, which we are leaving; the step goes into the one on our left.
-                auto into_segment_iter = backwards_cursor.base();
-                if (current_point.s == (*into_segment_iter).start()) {
-                    assert(into_segment_iter != traj.path().begin());
-                    --into_segment_iter;
-                }
-                const auto into_segment = *into_segment_iter;
+                // Find the segment this step integrates into. Standing on the start of a segment, possibly
+                // because backward integration was clamped to it, the forward cursor names the segment to our
+                // right, which we are leaving. The step goes into the one on our left, which is what a reverse
+                // cursor names. Flip the plain cursor, since flipping a rich one allocates.
+                const auto into_segment = *backwards_cursor.plain().flip();
 
                 // Compute the acceleration we should use at this phase point..
                 const auto [s_ddot_desired, s_ddot_mandated] = [&] {
@@ -2396,9 +2393,9 @@ trajectory::cursor trajectory::create_cursor() const {
 }
 
 trajectory::cursor::cursor(const class trajectory* traj)
-    : traj_{traj}, time_hint_{traj->integration_points_.begin()}, path_cursor_{traj->path_.create_cursor().enrich()} {
+    : traj_{traj}, point_{traj->integration_points_.begin()}, path_cursor_{traj->path_.create_cursor().enrich()} {
     // Constructor initializes cursor at trajectory start (t=0, s=0)
-    // time_hint_ points to first integration point (if any)
+    // point_ points to first integration point (if any)
     // path_cursor_ is at arc length 0 by default
 }
 
@@ -2421,12 +2418,11 @@ void trajectory::cursor::sample(struct trajectory::sample& into) const {
         throw std::out_of_range{"Cannot sample cursor at sentinel position"};
     }
 
-    assert(time_hint_ != traj_->get_integration_points().end());
-    assert(time_hint_->time <= time_);
+    assert(point_ != traj_->get_integration_points().end());
+    assert(point_->time <= time_);
 
-    // Use the time hint for O(1) lookup of the integration point at or before current time.
-    // The hint is maintained by seek() to always point to the correct interval.
-    const integration_point& p0 = *time_hint_;
+    // The cursor holds the integration point at or before the current time, kept by seek().
+    const integration_point& p0 = *point_;
 
     // Interpolate path space (s, s_dot, s_ddot) using piecewise constant acceleration between
     // integration points. This is the standard kinematic model: constant acceleration
@@ -2475,15 +2471,15 @@ void trajectory::cursor::sample(struct trajectory::sample& into) const {
 }
 
 void trajectory::cursor::update_path_cursor_position_(seconds t) {
-    // Postcondition: seek() must position time_hint_ correctly
-    assert(time_hint_ != traj_->get_integration_points().end());
-    assert(time_hint_->time <= t);
+    // Postcondition: seek() must position point_ correctly
+    assert(point_ != traj_->get_integration_points().end());
+    assert(point_->time <= t);
 
-    // Interpolate arc length at time t using constant acceleration motion from time_hint_
+    // Interpolate arc length at time t using constant acceleration motion from point_
     // s(t) = s0 + s_dot0 * dt + 0.5 * s_ddot0 * dt^2
     // This assumes piecewise constant acceleration between TOTG integration points
 
-    const auto& p0 = *time_hint_;
+    const auto& p0 = *point_;
     const auto dt = (t - p0.time);
     const auto s_interp = p0.s + (p0.s_dot * dt) + (0.5 * p0.s_ddot * dt * dt);
 
@@ -2499,86 +2495,31 @@ void trajectory::cursor::update_path_cursor_position_(seconds t) {
 trajectory::cursor& trajectory::cursor::seek(seconds t) {
     // Use +/-infinity sentinels for out-of-bounds positions, matching the pattern used by
     // path::cursor. This allows algorithms to detect when they've stepped beyond trajectory
-    // bounds without throwing exceptions on every overstep.
-    if (t < seconds{0.0}) {
+    // bounds without throwing exceptions on every overstep. As there, we park point_ on the
+    // first or last integration point. It then still contains the time, and a seek back into
+    // the trajectory starts from it.
+    const auto& points = traj_->get_integration_points();
+
+    // Negated so that a NaN time, which fails every comparison, parks here too instead of reaching the
+    // interpolation below.
+    if (!(t >= seconds{0.0})) {
         time_ = seconds{-std::numeric_limits<double>::infinity()};
+        point_ = points.begin();
         return *this;
     }
     if (t > traj_->duration()) {
         time_ = seconds{std::numeric_limits<double>::infinity()};
+        point_ = std::prev(points.end());
         return *this;
     }
 
+    assert(point_ != points.end());
+
+    // point_ is the integration point at or before the current time, which starts the interval we
+    // interpolate in.
+    const auto motion = t.count() <=> time_.count();
     time_ = t;
-
-    assert(time_hint_ != traj_->get_integration_points().end());
-
-    // Maintain a hint iterator pointing to the integration point at or before current time.
-    // This provides O(1) amortized performance for sequential time queries (the common case
-    // during sampling) by checking nearby integration points before falling back to binary
-    // search for large time jumps.
-    //
-    // Strategy:
-    // 1. Check if current hint is still valid (small forward step within same interval)
-    // 2. Check adjacent intervals (common during uniform sampling)
-    // 3. Binary search for large jumps (rare, but handles arbitrary seeks)
-    //
-    // TODO(RSDK-12770): Optimize hint update by detecting seek direction (forward vs backward from current
-    // position). We can skip checks that won't work based on direction, simplifying logic and
-    // potentially improving performance for directional sequential access patterns.
-
-    const auto& points = traj_->get_integration_points();
-
-    // Fast path: Check if current hint is still valid
-    if (time_hint_ != points.end() && time_hint_->time <= t) {
-        auto next_hint = time_hint_;
-        ++next_hint;
-        if (next_hint == points.end() || t < next_hint->time) {
-            // Hint is still valid, O(1)
-            update_path_cursor_position_(t);
-            return *this;
-        }
-    }
-
-    // Check forward by one (common in sequential forward sampling)
-    if (time_hint_ != points.end()) {
-        auto next_hint = time_hint_;
-        ++next_hint;
-        if (next_hint != points.end() && next_hint->time <= t) {
-            auto next_next = next_hint;
-            ++next_next;
-            if (next_next == points.end() || t < next_next->time) {
-                time_hint_ = next_hint;
-                update_path_cursor_position_(t);
-                return *this;
-            }
-        }
-    }
-
-    // Check backward by one (common in backward integration)
-    if (time_hint_ != points.begin()) {
-        auto prev_hint = time_hint_;
-        --prev_hint;
-        if (prev_hint->time <= t && t < time_hint_->time) {
-            time_hint_ = prev_hint;
-            update_path_cursor_position_(t);
-            return *this;
-        }
-    }
-
-    // Large jump - use binary search (O(log n))
-    // Find first point with time > t (upper_bound)
-    auto it =
-        std::upper_bound(points.begin(), points.end(), t, [](seconds value, const integration_point& point) { return value < point.time; });
-
-    // The point before upper_bound contains our time
-    if (it == points.begin()) {
-        // At or before first point
-        time_hint_ = points.begin();
-    } else {
-        --it;
-        time_hint_ = it;
-    }
+    point_ = seek_from(points, point_, motion, [t](seconds time) { return time <= t; }, &integration_point::time);
 
     update_path_cursor_position_(t);
     return *this;
@@ -2593,12 +2534,8 @@ std::default_sentinel_t trajectory::cursor::end() const noexcept {
     return std::default_sentinel;
 }
 
-bool operator==(const trajectory::cursor& c, std::default_sentinel_t) noexcept {
-    return !std::isfinite(c.time_.count());
-}
-
-bool operator==(std::default_sentinel_t, const trajectory::cursor& c) noexcept {
-    return !std::isfinite(c.time_.count());
+bool trajectory::cursor::operator==(std::default_sentinel_t) const noexcept {
+    return !std::isfinite(time_.count());
 }
 
 }  // namespace viam::trajex::totg

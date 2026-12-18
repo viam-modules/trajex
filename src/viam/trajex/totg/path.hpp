@@ -1,8 +1,10 @@
 #pragma once
 
 #include <bitset>
+#include <compare>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -599,14 +601,35 @@ class VIAM_TRAJEX_TOTG_API path {
     xvector<> curvature(arc_length s) const;
 
     ///
-    /// Cursor for efficient sequential traversal.
+    /// Direction a cursor travels, which decides the segment a position on a boundary belongs to.
     ///
-    class cursor;
+    enum class cursor_direction : std::uint8_t {
+        k_forward,  ///< Toward larger arc length; a boundary belongs to the segment after it
+        k_reverse,  ///< Toward smaller arc length; a boundary belongs to the segment before it
+    };
+
+    ///
+    /// Cursor for efficient sequential traversal in direction D.
+    ///
+    template <cursor_direction D>
+    class basic_cursor;
+
+    ///
+    /// Cursor that travels toward larger arc length.
+    ///
+    using cursor = basic_cursor<cursor_direction::k_forward>;
+
+    ///
+    /// Cursor that travels toward smaller arc length.
+    ///
+    /// Obtained by flipping a cursor: `create_cursor(s).flip()`.
+    ///
+    using reverse_cursor = basic_cursor<cursor_direction::k_reverse>;
 
     ///
     /// Creates a cursor at specified arc length position.
     ///
-    /// Cursors provide efficient sequential traversal with O(1) amortized access via hints.
+    /// Cursors provide efficient sequential traversal. Each holds the segment containing its position.
     /// Multiple cursors can exist on the same path (e.g., for forward/backward integration).
     ///
     /// @param s Starting position (default: 0, path start). Clamped to [0, length].
@@ -629,7 +652,9 @@ class VIAM_TRAJEX_TOTG_API path {
     arc_length length_{0.0};
 
     friend class const_iterator;
-    friend class cursor;
+
+    template <cursor_direction>
+    friend class basic_cursor;
 };
 
 ///
@@ -715,14 +740,25 @@ class path::const_iterator {
 };
 
 ///
-/// Cursor for efficient sequential traversal of path with hint optimization.
+/// Cursor for efficient sequential traversal of a path.
 ///
-/// Maintains current arc length position and segment hint for O(1) amortized
-/// access during sequential traversal. Supports bidirectional traversal for
-/// forward and backward integration in TOTG algorithm.
+/// Holds an arc length position and the segment containing it. Supports bidirectional
+/// traversal for forward and backward integration in TOTG algorithm.
 ///
-/// **Hint optimization**: Tracks last-accessed segment to avoid binary search
-/// on sequential access. Provides O(1) amortized lookup vs O(log n) per query.
+/// **Cost**: Dereferencing costs nothing. A seek that stays in the same segment or moves to a
+/// neighbouring one costs one or two comparisons. Only a longer seek searches the path, in O(log n).
+///
+/// **Direction**: D is the direction of travel. Besides which way `seek_by` moves, it decides which
+/// segment a position exactly on a boundary belongs to. A cursor takes the segment it is about to move
+/// into, so `cursor` sees the segment after a boundary and `reverse_cursor` the one before it. At the end
+/// of the path in its direction of travel there is nothing to move into, and a cursor takes the only
+/// segment there is. `flip()` gives the other direction's view at the same position, which on a boundary
+/// is the segment on the other side.
+///
+/// **Not a reverse iterator**: A `reverse_cursor` uses the path's own arc length and orientation.
+/// `position()`, `seek()` and the geometry queries mean the same thing in both directions, and the
+/// tangent is not negated. `flip()` lands on exactly the same position, without the off-by-one between
+/// `std::reverse_iterator::base()` and its iterator.
 ///
 /// **Thread safety**: Not thread-safe. Each integration pass should use its own cursor.
 ///
@@ -752,7 +788,10 @@ class path::const_iterator {
 ///   }
 /// @endcode
 ///
-class path::cursor {
+/// @tparam D Direction of travel, which decides the segment a position on a boundary belongs to
+///
+template <path::cursor_direction D>
+class path::basic_cursor {
    public:
     ///
     /// Gets the path being traversed.
@@ -774,39 +813,44 @@ class path::cursor {
     /// Returns a view of the segment containing the current cursor position,
     /// including the segment's arc length bounds on the path.
     ///
+    /// Precondition: the cursor is not at a sentinel (`*this != end()`). An exhausted cursor has
+    /// no segment, as an end iterator has no element.
+    ///
     /// @return View of segment at current position
-    /// @note O(1) - uses cached hint
+    /// @note O(1) - the cursor holds the segment
     ///
     segment::view operator*() const;
 
     ///
     /// Seeks to specific arc length position (absolute positioning).
     ///
-    /// Sets cursor position to target arc length. Clamps to [0, infinity).
-    /// If target exceeds path length, cursor is set to infinity (sentinel position).
+    /// Sets cursor position to target arc length. A target before the start of the path
+    /// sets it to -infinity, and one beyond its length to +infinity. Both are sentinel
+    /// positions, which compare equal to end(). A cursor at a sentinel can be sought back
+    /// onto the path. It then sees the segment it would have seen had it never left.
     ///
     /// @param s Target arc length position
     /// @return Reference to this cursor for method chaining
     ///
-    cursor& seek(arc_length s) noexcept;
+    basic_cursor& seek(arc_length s) noexcept;
 
     ///
     /// Seeks along path by arc length delta (relative positioning).
     ///
-    /// Advances cursor by arc length offset. Clamps to [0, infinity).
-    /// If result exceeds path length, cursor is set to infinity (sentinel position).
-    /// Supports bidirectional traversal (positive = forward, negative = backward).
+    /// Equivalent to seek() to the position the delta reaches, with the same sentinels.
+    /// A positive delta moves in the cursor's direction of travel, which for a reverse cursor
+    /// is toward smaller arc length. A negative delta moves against it.
     ///
     /// @param delta Arc length offset
     /// @return Reference to this cursor for method chaining
     ///
-    cursor& seek_by(arc_length delta) noexcept;
+    basic_cursor& seek_by(arc_length delta) noexcept;
 
     ///
     /// Gets configuration at current position.
     ///
     /// @return Configuration vector
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     xvector<> configuration() const;
 
@@ -814,7 +858,7 @@ class path::cursor {
     /// Gets tangent at current position.
     ///
     /// @return Unit tangent vector
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     xvector<> tangent() const;
 
@@ -822,7 +866,7 @@ class path::cursor {
     /// Gets curvature at current position.
     ///
     /// @return Curvature vector
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     xvector<> curvature() const;
 
@@ -830,7 +874,7 @@ class path::cursor {
     /// Writes configuration at current position into caller-provided storage.
     ///
     /// @param out Destination, sized to the path's degrees of freedom
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     /// @throws std::invalid_argument if out is not sized to the degrees of freedom
     ///
     void configuration(std::span<double> out) const;
@@ -839,7 +883,7 @@ class path::cursor {
     /// Writes tangent at current position into caller-provided storage.
     ///
     /// @param out Destination, sized to the path's degrees of freedom
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     /// @throws std::invalid_argument if out is not sized to the degrees of freedom
     ///
     void tangent(std::span<double> out) const;
@@ -848,7 +892,7 @@ class path::cursor {
     /// Writes curvature at current position into caller-provided storage.
     ///
     /// @param out Destination, sized to the path's degrees of freedom
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     /// @throws std::invalid_argument if out is not sized to the degrees of freedom
     ///
     void curvature(std::span<double> out) const;
@@ -868,6 +912,22 @@ class path::cursor {
     /// @return Rich cursor at this cursor's position
     ///
     [[nodiscard]] rich enrich() const;
+
+    ///
+    /// The cursor type for the opposite direction of travel.
+    ///
+    using flipped = basic_cursor<(D == cursor_direction::k_forward) ? cursor_direction::k_reverse : cursor_direction::k_forward>;
+
+    ///
+    /// Gets a cursor for the opposite direction of travel at exactly this position.
+    ///
+    /// Inside a segment it sees the same segment. On a boundary it sees the segment on the
+    /// other side. A cursor at a sentinel flips to one at the same
+    /// sentinel. Flipping twice returns to this cursor's view.
+    ///
+    /// @return Cursor for the opposite direction at this position
+    ///
+    [[nodiscard]] flipped flip() const;
 
     ///
     /// Gets sentinel for end-of-path comparison.
@@ -896,30 +956,31 @@ class path::cursor {
     ///
     /// Compares cursor with end sentinel.
     ///
-    /// @param c Cursor to compare
+    /// The reversed comparison and `!=` come from C++20's rewritten comparisons.
+    ///
     /// @return True if cursor is at sentinel position (past end or invalid)
     ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(const cursor& c, std::default_sentinel_t) noexcept;
-
-    ///
-    /// Compares end sentinel with cursor (reversed order).
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(std::default_sentinel_t, const cursor& c) noexcept;
+    bool operator==(std::default_sentinel_t) const noexcept;
 
    private:
     friend class path;
 
+    // flip() builds the other direction's cursor through its private constructor.
+    template <cursor_direction>
+    friend class basic_cursor;
+
     // Construct cursor at given position
     // @param p Path to traverse (must outlive cursor)
     // @param s Initial position
-    VIAM_TRAJEX_TOTG_HIDDEN explicit cursor(const class path* p, arc_length s);
+    VIAM_TRAJEX_TOTG_HIDDEN explicit basic_cursor(const class path* p, arc_length s);
 
-    // Update hint to match current position
-    // Called after position changes to maintain O(1) amortized access
-    VIAM_TRAJEX_TOTG_HIDDEN void update_hint_() noexcept;
+    // Construct cursor at exactly `s`, which may be a sentinel, holding `containing`, the segment that
+    // contains it by this direction's rule. flip() needs this, since it must not clamp the position.
+    VIAM_TRAJEX_TOTG_HIDDEN basic_cursor(const class path* p, arc_length s, path::const_iterator containing) noexcept;
+
+    // Move to the segment containing the current position. `motion` is how the current position
+    // compares with the previous one.
+    VIAM_TRAJEX_TOTG_HIDDEN void update_segment_(std::partial_ordering motion) noexcept;
 
     // Path being traversed
     const class path* path_;
@@ -927,10 +988,10 @@ class path::cursor {
     // Current position along path
     arc_length position_;
 
-    // Hint: iterator to segment containing current position
-    // Maintained by update_hint_() for O(1) amortized lookups
-    // Invariant: If position_ is within [hint_->start, hint_->end), then hint_ points to correct segment
-    path::const_iterator hint_;
+    // The segment containing the current position, by this direction's rule. At a sentinel it is the first
+    // or last segment, which contain everything before or after the path. A seek back onto the path starts
+    // from there.
+    path::const_iterator segment_;
 };
 
 ///
@@ -958,26 +1019,28 @@ class path::cursor {
 ///
 /// Copying copies the cache along with the position.
 ///
-class path::cursor::rich : private path::cursor {
+template <path::cursor_direction D>
+class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
    public:
     ///
     /// Constructs a rich cursor at the position of an existing cursor, with an empty cache.
     ///
     /// @param c Cursor whose position to adopt
     ///
-    explicit rich(cursor c);
+    explicit rich(basic_cursor c);
 
-    using cursor::base;
-    using cursor::end;
-    using cursor::path;
-    using cursor::position;
-    using cursor::operator*;
+    using basic_cursor::base;
+    using basic_cursor::end;
+    using basic_cursor::path;
+    using basic_cursor::position;
+    using basic_cursor::operator*;
+    using basic_cursor::operator==;
 
     ///
     /// Gets configuration at current position, computing it if not already cached.
     ///
     /// @return Copy of the cached configuration
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     [[nodiscard]] xvector<> configuration() const;
 
@@ -985,7 +1048,7 @@ class path::cursor::rich : private path::cursor {
     /// Gets tangent at current position, computing it if not already cached.
     ///
     /// @return Copy of the cached unit tangent vector
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     [[nodiscard]] xvector<> tangent() const;
 
@@ -993,7 +1056,7 @@ class path::cursor::rich : private path::cursor {
     /// Gets curvature at current position, computing it if not already cached.
     ///
     /// @return Copy of the cached curvature vector
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     [[nodiscard]] xvector<> curvature() const;
 
@@ -1002,7 +1065,7 @@ class path::cursor::rich : private path::cursor {
     /// not already cached.
     ///
     /// @param out Destination, sized to the path's degrees of freedom
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     /// @throws std::invalid_argument if out is not sized to the degrees of freedom
     ///
     void configuration(std::span<double> out) const;
@@ -1012,7 +1075,7 @@ class path::cursor::rich : private path::cursor {
     /// already cached.
     ///
     /// @param out Destination, sized to the path's degrees of freedom
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     /// @throws std::invalid_argument if out is not sized to the degrees of freedom
     ///
     void tangent(std::span<double> out) const;
@@ -1022,7 +1085,7 @@ class path::cursor::rich : private path::cursor {
     /// already cached.
     ///
     /// @param out Destination, sized to the path's degrees of freedom
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     /// @throws std::invalid_argument if out is not sized to the degrees of freedom
     ///
     void curvature(std::span<double> out) const;
@@ -1034,7 +1097,22 @@ class path::cursor::rich : private path::cursor {
     ///
     /// @return Copy of the underlying cursor
     ///
-    [[nodiscard]] cursor plain() const;
+    [[nodiscard]] basic_cursor plain() const;
+
+    ///
+    /// The rich cursor type for the opposite direction of travel.
+    ///
+    using flipped = typename basic_cursor::flipped::rich;
+
+    ///
+    /// Gets a rich cursor for the opposite direction of travel at exactly this position.
+    ///
+    /// The result allocates its own storage and starts with an empty cache. For a one-off look at
+    /// the other side, flip the plain cursor instead with `plain().flip()`, which allocates nothing.
+    ///
+    /// @return Rich cursor for the opposite direction at this position
+    ///
+    [[nodiscard]] flipped flip() const;
 
     ///
     /// Seeks to specific arc length position, discarding cached geometry unless the position is
@@ -1058,7 +1136,7 @@ class path::cursor::rich : private path::cursor {
     /// Gets configuration at current position, computing it if not already cached.
     ///
     /// @return Reference to storage owned by this cursor, which goes stale on the next seek
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     const xvector<>& configuration_ref() const;
 
@@ -1066,7 +1144,7 @@ class path::cursor::rich : private path::cursor {
     /// Gets tangent at current position, computing it if not already cached.
     ///
     /// @return Reference to storage owned by this cursor, which goes stale on the next seek
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     const xvector<>& tangent_ref() const;
 
@@ -1074,25 +1152,9 @@ class path::cursor::rich : private path::cursor {
     /// Gets curvature at current position, computing it if not already cached.
     ///
     /// @return Reference to storage owned by this cursor, which goes stale on the next seek
-    /// @throws std::out_of_range if cursor is at sentinel position or before start
+    /// @throws std::out_of_range if cursor is at a sentinel position
     ///
     const xvector<>& curvature_ref() const;
-
-    ///
-    /// Compares cursor with end sentinel.
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(const rich& c, std::default_sentinel_t) noexcept;
-
-    ///
-    /// Compares end sentinel with cursor (reversed order).
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(std::default_sentinel_t, const rich& c) noexcept;
 
    private:
     // Position of each component within cached_bits_. One bitset rather than a flag apiece, so
@@ -1116,6 +1178,12 @@ class path::cursor::rich : private path::cursor {
     mutable xvector<> curvature_;
     mutable std::bitset<k_cached_bit_count_> cached_bits_;
 };
+
+// The cursor's members, and those of its nested rich cursor, are defined in path.cpp and
+// instantiated there for each direction, so that their code stays out of this header. They take
+// path's exported visibility as members of a class nested in it.
+extern template class path::basic_cursor<path::cursor_direction::k_forward>;
+extern template class path::basic_cursor<path::cursor_direction::k_reverse>;
 
 ///
 /// Requirements shared by path::cursor and path::cursor::rich.
@@ -1157,6 +1225,14 @@ static_assert(cursor_like<path::cursor>);
 static_assert(cursor_like<path::cursor::rich>);
 static_assert(rich_cursor_like<path::cursor::rich>);
 static_assert(!rich_cursor_like<path::cursor>);
+static_assert(cursor_like<path::reverse_cursor>);
+static_assert(cursor_like<path::reverse_cursor::rich>);
+static_assert(rich_cursor_like<path::reverse_cursor::rich>);
+static_assert(!rich_cursor_like<path::reverse_cursor>);
+static_assert(std::same_as<path::cursor::flipped, path::reverse_cursor>);
+static_assert(std::same_as<path::reverse_cursor::flipped, path::cursor>);
+static_assert(std::same_as<path::cursor::rich::flipped, path::reverse_cursor::rich>);
+static_assert(std::same_as<path::reverse_cursor::rich::flipped, path::cursor::rich>);
 
 ///
 /// ADL-findable end sentinel for cursors.
