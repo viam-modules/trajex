@@ -601,26 +601,42 @@ class VIAM_TRAJEX_TOTG_API path {
     xvector<> curvature(arc_length s) const;
 
     ///
-    /// Direction a cursor travels, which decides the segment a position on a boundary belongs to.
+    /// The direction of a cursor.
+    ///
+    /// Adjacent segments share the position of the boundary between them, and the direction decides
+    /// which of the two a cursor at that position sees. It also decides which way a positive `seek_by`
+    /// moves. A cursor of either direction can seek anywhere on the path.
     ///
     enum class cursor_direction : std::uint8_t {
-        k_forward,  ///< Toward larger arc length; a boundary belongs to the segment after it
-        k_reverse,  ///< Toward smaller arc length; a boundary belongs to the segment before it
+        k_forward,  ///< A boundary belongs to the segment starting there; positive `seek_by` increases arc length
+        k_reverse,  ///< A boundary belongs to the segment ending there; positive `seek_by` decreases arc length
     };
 
     ///
-    /// Cursor for efficient sequential traversal in direction D.
+    /// Gets the other cursor direction.
+    ///
+    /// @param d A cursor direction
+    /// @return The direction that is not d
+    ///
+    static constexpr cursor_direction opposite(cursor_direction d) noexcept {
+        return (d == cursor_direction::k_forward) ? cursor_direction::k_reverse : cursor_direction::k_forward;
+    }
+
+    ///
+    /// Cursor for efficient sequential traversal, with direction D.
     ///
     template <cursor_direction D>
     class basic_cursor;
 
     ///
-    /// Cursor that travels toward larger arc length.
+    /// Cursor that sees the segment starting at a boundary, and whose positive `seek_by` increases arc
+    /// length.
     ///
     using cursor = basic_cursor<cursor_direction::k_forward>;
 
     ///
-    /// Cursor that travels toward smaller arc length.
+    /// Cursor that sees the segment ending at a boundary, and whose positive `seek_by` decreases arc
+    /// length.
     ///
     /// Obtained by flipping a cursor: `create_cursor(s).flip()`.
     ///
@@ -629,7 +645,8 @@ class VIAM_TRAJEX_TOTG_API path {
     ///
     /// Creates a cursor at specified arc length position.
     ///
-    /// Cursors provide efficient sequential traversal. Each holds the segment containing its position.
+    /// Cursors provide efficient sequential traversal. Each holds an iterator to the segment containing
+    /// its position.
     /// Multiple cursors can exist on the same path (e.g., for forward/backward integration).
     ///
     /// @param s Starting position (default: 0, path start). Clamped to [0, length].
@@ -742,32 +759,26 @@ class path::const_iterator {
 ///
 /// Cursor for efficient sequential traversal of a path.
 ///
-/// Holds an arc length position and the segment containing it. Supports bidirectional
-/// traversal for forward and backward integration in TOTG algorithm.
+/// Holds an arc length position and an iterator to the segment containing it. Dereferencing costs
+/// nothing. A seek that stays in the same segment or moves to a neighbouring one costs one or two
+/// comparisons, and only a longer seek searches the path, in O(log n).
 ///
-/// **Cost**: Dereferencing costs nothing. A seek that stays in the same segment or moves to a
-/// neighbouring one costs one or two comparisons. Only a longer seek searches the path, in O(log n).
+/// D is the cursor's direction, and it decides two things. Adjacent segments share the position of
+/// the boundary between them, and there a `cursor` sees the segment starting at the boundary while a
+/// `reverse_cursor` sees the one ending there. At either end of the path there is only one segment,
+/// and both see it. The direction also sets which way a positive `seek_by` moves. In every other
+/// respect the two behave alike, and either can seek anywhere on the path. `flip()` gives the cursor
+/// of the other direction at the same position.
 ///
-/// **Direction**: D is the direction of travel. Besides which way `seek_by` moves, it decides which
-/// segment a position exactly on a boundary belongs to. A cursor takes the segment it is about to move
-/// into, so `cursor` sees the segment after a boundary and `reverse_cursor` the one before it. At the end
-/// of the path in its direction of travel there is nothing to move into, and a cursor takes the only
-/// segment there is. `flip()` gives the other direction's view at the same position, which on a boundary
-/// is the segment on the other side.
-///
-/// **Not a reverse iterator**: A `reverse_cursor` uses the path's own arc length and orientation.
-/// `position()`, `seek()` and the geometry queries mean the same thing in both directions, and the
-/// tangent is not negated. `flip()` lands on exactly the same position, without the off-by-one between
+/// A `reverse_cursor` is not a reverse iterator. `position()`, `seek()` and the geometry queries use
+/// the path's own arc length and orientation in both directions, so the tangent is not negated, and
+/// `flip()` lands on exactly the same position, without the off-by-one between
 /// `std::reverse_iterator::base()` and its iterator.
 ///
-/// **Thread safety**: Not thread-safe. Each integration pass should use its own cursor.
-///
-/// **Semantics**: Cursor is a view-like object with internal state. Cursors are copyable
-/// to support snapshots (e.g., for forward/backward integration passes).
-///
-/// **Geometry queries allocate**: configuration(), tangent() and curvature() each return a
-/// freshly allocated array. Code querying geometry repeatedly should fill its own storage
-/// through the span overloads, or hold the cursor::rich that enrich() returns.
+/// Cursors are copyable, so a pass can take a snapshot of one and return to it later. The geometry
+/// queries that return an array allocate a fresh one on every call. Code that queries geometry
+/// repeatedly should fill its own storage through the span overloads, or hold the rich cursor that
+/// `enrich()` returns.
 ///
 /// Example usage:
 /// @code
@@ -788,7 +799,7 @@ class path::const_iterator {
 ///   }
 /// @endcode
 ///
-/// @tparam D Direction of travel, which decides the segment a position on a boundary belongs to
+/// @tparam D Direction of the cursor; see cursor_direction
 ///
 template <path::cursor_direction D>
 class path::basic_cursor {
@@ -813,9 +824,8 @@ class path::basic_cursor {
     /// Returns a view of the segment containing the current cursor position,
     /// including the segment's arc length bounds on the path.
     ///
-    /// Precondition: the cursor is not at a sentinel (`*this != end()`). An exhausted cursor has
-    /// no segment, as an end iterator has no element.
-    ///
+    /// @pre The cursor is not at a sentinel (`*this != end()`). A cursor at a sentinel has no
+    /// segment, as an end iterator has no element.
     /// @return View of segment at current position
     /// @note O(1) - the cursor holds the segment
     ///
@@ -838,8 +848,8 @@ class path::basic_cursor {
     /// Seeks along path by arc length delta (relative positioning).
     ///
     /// Equivalent to seek() to the position the delta reaches, with the same sentinels.
-    /// A positive delta moves in the cursor's direction of travel, which for a reverse cursor
-    /// is toward smaller arc length. A negative delta moves against it.
+    /// A positive delta increases arc length on a forward cursor and decreases it on a reverse
+    /// cursor. A negative delta does the opposite.
     ///
     /// @param delta Arc length offset
     /// @return Reference to this cursor for method chaining
@@ -914,16 +924,16 @@ class path::basic_cursor {
     [[nodiscard]] rich enrich() const;
 
     ///
-    /// The cursor type for the opposite direction of travel.
+    /// The cursor type of the opposite direction.
     ///
-    using flipped = basic_cursor<(D == cursor_direction::k_forward) ? cursor_direction::k_reverse : cursor_direction::k_forward>;
+    using flipped = basic_cursor<opposite(D)>;
 
     ///
-    /// Gets a cursor for the opposite direction of travel at exactly this position.
+    /// Gets a cursor of the opposite direction at exactly this position.
     ///
-    /// Inside a segment it sees the same segment. On a boundary it sees the segment on the
-    /// other side. A cursor at a sentinel flips to one at the same
-    /// sentinel. Flipping twice returns to this cursor's view.
+    /// Inside a segment it sees the same segment. On a boundary it sees the segment on the other
+    /// side. A cursor at a sentinel flips to one at the same sentinel. Flipping twice returns to
+    /// this cursor's view.
     ///
     /// @return Cursor for the opposite direction at this position
     ///
@@ -1100,12 +1110,12 @@ class path::basic_cursor<D>::rich : private path::basic_cursor<D> {
     [[nodiscard]] basic_cursor plain() const;
 
     ///
-    /// The rich cursor type for the opposite direction of travel.
+    /// The rich cursor type of the opposite direction.
     ///
     using flipped = typename basic_cursor::flipped::rich;
 
     ///
-    /// Gets a rich cursor for the opposite direction of travel at exactly this position.
+    /// Gets a rich cursor of the opposite direction at exactly this position.
     ///
     /// The result allocates its own storage and starts with an empty cache. For a one-off look at
     /// the other side, flip the plain cursor instead with `plain().flip()`, which allocates nothing.

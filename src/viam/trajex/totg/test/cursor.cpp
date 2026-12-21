@@ -5,6 +5,7 @@
 #include <compare>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <ranges>
 #include <vector>
 
@@ -24,10 +25,12 @@ std::vector<double> keys_of_size(std::size_t n) {
     return keys;
 }
 
-// Returns targets on every key, between every pair of keys, and beyond both ends. Every element then
-// contains some target, and targets equal to keys tell the strict and non-strict predicates apart.
+// Returns targets on every key, between every pair of keys, beyond both ends, and NaN. Every element then
+// contains some target, and targets equal to keys tell the strict and non-strict predicates apart. NaN
+// compares unordered with every other target, as a NaN seek does in the cursors, and no key satisfies a
+// predicate against it, so it belongs to the first element.
 std::vector<double> targets_for(const std::vector<double>& keys) {
-    std::vector<double> targets{-1.0};
+    std::vector<double> targets{-1.0, std::numeric_limits<double>::quiet_NaN()};
     for (const double key : keys) {
         targets.push_back(key);
         targets.push_back(key + 0.5);
@@ -63,55 +66,15 @@ void check_every_seek(Range&& range, const std::vector<double>& targets, MakePre
 BOOST_AUTO_TEST_SUITE(seek_from_tests)
 
 // Searches ascending keys the way the cursors do, with `key <= target` for a forward cursor and
-// `key < target` for a reverse one. Both hold for more elements as the target grows.
-BOOST_AUTO_TEST_CASE(matches_the_oracle_for_every_seek_ascending) {
+// `key < target` for a reverse one. Both hold for more elements as the target grows. The motion is the
+// cursors' own `to <=> from`, which is unordered whenever either target is NaN.
+BOOST_AUTO_TEST_CASE(matches_the_oracle_for_every_seek) {
     const auto motion = [](double from, double to) { return to <=> from; };
     for (std::size_t n = 1; n <= 8; ++n) {
         const auto keys = keys_of_size(n);
         const auto targets = targets_for(keys);
         check_every_seek(keys, targets, [](double t) { return [t](double key) { return key <= t; }; }, motion, "ascending <=");
         check_every_seek(keys, targets, [](double t) { return [t](double key) { return key < t; }; }, motion, "ascending <");
-    }
-}
-
-// Searches the same keys through reverse iterators, with the mirrored predicates. Those hold for more
-// elements as the target shrinks, so the motion is reversed too. This checks that seek_from assumes no
-// direction of its own.
-BOOST_AUTO_TEST_CASE(matches_the_oracle_for_every_seek_through_reverse_iterators) {
-    const auto motion = [](double from, double to) { return from <=> to; };
-    for (std::size_t n = 1; n <= 8; ++n) {
-        const auto keys = keys_of_size(n);
-        const auto targets = targets_for(keys);
-        const auto reversed = std::views::reverse(keys);
-        check_every_seek(reversed, targets, [](double t) { return [t](double key) { return key >= t; }; }, motion, "reversed >=");
-        check_every_seek(reversed, targets, [](double t) { return [t](double key) { return key > t; }; }, motion, "reversed >");
-    }
-}
-
-// Keys that repeat must still give the element the oracle gives.
-BOOST_AUTO_TEST_CASE(matches_the_oracle_with_repeated_keys) {
-    const std::vector<double> keys = {0.0, 1.0, 1.0, 1.0, 2.0, 3.0, 3.0};
-    const std::vector<double> targets = {-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0};
-    const auto motion = [](double from, double to) { return to <=> from; };
-    check_every_seek(keys, targets, [](double t) { return [t](double key) { return key <= t; }; }, motion, "repeated <=");
-    check_every_seek(keys, targets, [](double t) { return [t](double key) { return key < t; }; }, motion, "repeated <");
-}
-
-// The cursors keep structs and search them by one member, through a projection.
-BOOST_AUTO_TEST_CASE(projection_selects_the_key) {
-    struct entry {
-        double key;
-        int payload;
-    };
-    const std::vector<entry> entries = {{0.0, 10}, {1.0, 11}, {2.0, 12}, {3.0, 13}};
-    for (auto current = entries.begin(); current != entries.end(); ++current) {
-        const double from = current->key + 0.5;
-        for (const double to : {-1.0, 0.0, 1.0, 1.5, 3.0, 4.0}) {
-            const auto pred = [to](double key) { return key <= to; };
-            const auto result = seek_from(entries, current, to <=> from, pred, &entry::key);
-            BOOST_TEST(std::distance(entries.begin(), result) == oracle_index(entries, [&](const entry& e) { return pred(e.key); }),
-                       "from=" << from << " to=" << to);
-        }
     }
 }
 

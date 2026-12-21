@@ -1081,11 +1081,6 @@ auto path::basic_cursor<D>::flip() const -> flipped {
 }
 
 template <path::cursor_direction D>
-auto path::basic_cursor<D>::rich::flip() const -> flipped {
-    return flipped{basic_cursor::flip()};
-}
-
-template <path::cursor_direction D>
 path::basic_cursor<D>::rich::rich(basic_cursor c) : basic_cursor{std::move(c)} {
     // Size all three once, here, so that no accessor ever allocates. A rich cursor on a path
     // whose dof is zero is still well-formed, and its accessors fill nothing.
@@ -1099,6 +1094,11 @@ path::basic_cursor<D>::rich::rich(basic_cursor c) : basic_cursor{std::move(c)} {
 template <path::cursor_direction D>
 path::basic_cursor<D> path::basic_cursor<D>::rich::plain() const {
     return static_cast<const basic_cursor&>(*this);
+}
+
+template <path::cursor_direction D>
+auto path::basic_cursor<D>::rich::flip() const -> flipped {
+    return flipped{basic_cursor::flip()};
 }
 
 template <path::cursor_direction D>
@@ -1198,9 +1198,9 @@ void path::basic_cursor<D>::rich::curvature(std::span<double> out) const {
     std::copy_n(cached.data(), cached.size(), out.data());
 }
 
-// The cursor's segment is the last one starting before its position. Exactly on a boundary, a cursor
-// takes the segment it is about to move into. For a forward cursor that is the one starting there, so its
-// test admits equality. For a reverse cursor it is the one ending there, so its test is strict.
+// The cursor's segment is the last one starting before its position. Exactly on a boundary, a forward
+// cursor takes the segment starting there, so its test admits equality. A reverse cursor takes the one
+// ending there, so its test is strict.
 template <path::cursor_direction D>
 void path::basic_cursor<D>::update_segment_(std::partial_ordering motion) noexcept {
     const auto contains_or_precedes = [s = position_](arc_length start) {
@@ -1213,14 +1213,14 @@ void path::basic_cursor<D>::update_segment_(std::partial_ordering motion) noexce
     segment_ = const_iterator{path_, seek_from(path_->segments_, segment_.it_, motion, contains_or_precedes, &positioned_segment::start)};
 }
 
-template class path::basic_cursor<path::cursor_direction::k_forward>;
-template class path::basic_cursor<path::cursor_direction::k_reverse>;
-
 path::cursor path::create_cursor(arc_length s) const {
     if (empty()) {
         throw std::invalid_argument{"Cannot create cursor for empty path"};
     }
     return cursor{this, s};
 }
+
+template class path::basic_cursor<path::cursor_direction::k_forward>;
+template class path::basic_cursor<path::cursor_direction::k_reverse>;
 
 }  // namespace viam::trajex::totg

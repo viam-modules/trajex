@@ -37,11 +37,12 @@ constexpr std::ranges::borrowed_iterator_t<R> seek_from(
     const auto last = std::ranges::end(r);
     const auto satisfies = [&](const auto& it) { return std::invoke(pred, std::invoke(proj, *it)); };
 
-    // Cursors mostly stay put or move to a neighbour, so we try those first. The target lies in the gap
-    // between `left` and `right` when `left` holds and `right` fails. The first element always holds and
-    // the end always fails. A move can only disturb the side of the gap it moved toward. We test that side,
-    // and if it fails we shift the gap by one element and test again. The ends always pass, so the gap
-    // never shifts past them.
+    // Cursors mostly stay in the same element or move to a neighbour, so we check those first. `left`
+    // contains the target when it satisfies `pred` and `right`, the element after it, does not. The first
+    // element counts as satisfying `pred` and the end as failing it. A greater target can only have made
+    // `right` start to satisfy `pred`, so we check it, and if it does, step to the next pair and check
+    // again. A lesser target can only have made `left` stop satisfying `pred`, so we check it, and if it
+    // fails, step back a pair and check again.
     auto left = current;
     auto right = std::ranges::next(current);
     const auto left_holds = [&] { return left == first || satisfies(left); };
@@ -67,11 +68,11 @@ constexpr std::ranges::borrowed_iterator_t<R> seek_from(
         }
     }
 
-    // The target is further than a neighbour, or the motion is unordered and says nothing about where it
-    // went. Either way we bisect the whole range, even when we know which side of the gap the target is on.
-    // Sampling lands here on nearly every seek, with consecutive targets close together. A whole-range
-    // bisection probes the same elements for nearby targets, so they stay in cache. A bisection bounded by
-    // the gap probes elements the previous seek never touched, and measured as much as 14% slower in
+    // The target is further than a neighbour, or `motion` is unordered and says nothing about where it
+    // went. Either way we bisect the whole range, even when we know which way the target moved. Sampling
+    // lands here on nearly every seek, with consecutive targets close together. A whole-range bisection
+    // probes the same elements for nearby targets, so they stay in cache. A bisection bounded by `left` or
+    // `right` probes elements the previous seek never touched, and measured as much as 14% slower in
     // sampling on large paths.
     //
     // The first element holds by convention, as in `left_holds`, so the bisection starts after it. The

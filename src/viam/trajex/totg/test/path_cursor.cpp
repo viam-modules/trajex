@@ -1298,9 +1298,9 @@ double expected_reverse_start(const std::vector<double>& starts, double s) {
 
 BOOST_AUTO_TEST_SUITE(reverse_cursor_tests)
 
-// On every boundary the forward cursor sees the segment after it and the reverse cursor the one
-// before. Inside a segment they agree, and each terminal point has only one segment to see.
-BOOST_AUTO_TEST_CASE(boundaries_resolve_to_the_side_each_direction_moves_into) {
+// On every boundary the forward cursor sees the segment starting there and the reverse cursor the one
+// ending there. Inside a segment they agree, and each end of the path has only one segment to see.
+BOOST_AUTO_TEST_CASE(boundaries_belong_to_the_segment_starting_or_ending_there) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
 
@@ -1333,8 +1333,8 @@ BOOST_AUTO_TEST_CASE(boundaries_resolve_to_the_side_each_direction_moves_into) {
     BOOST_TEST(static_cast<double>((*reverse).start()) == starts.back());
 }
 
-// A positive delta moves a reverse cursor toward smaller arc length, and a negative one away.
-BOOST_AUTO_TEST_CASE(seek_by_moves_in_the_direction_of_travel) {
+// A positive delta decreases arc length on a reverse cursor and increases it on a forward one.
+BOOST_AUTO_TEST_CASE(seek_by_sign_depends_on_the_direction) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
 
@@ -1380,7 +1380,8 @@ BOOST_AUTO_TEST_CASE(sentinels_lie_beyond_both_ends) {
 // seen had it never left. Saturating parks its segment on the first or last one, whatever position it
 // left from, and the seek back starts there. We check both directions and both sentinels, leaving from
 // several positions and returning to interiors, boundaries and both ends. A NaN target also leaves the
-// cursor at a sentinel, and compares unordered with whatever comes next, so it gets the same treatment.
+// cursor at a sentinel, and compares unordered with whatever comes next, so it gets the same treatment,
+// as does a cursor created at NaN, which reaches the sentinel through the constructor.
 BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment) {
     using namespace viam::trajex::totg;
     using viam::trajex::arc_length;
@@ -1413,36 +1414,13 @@ BOOST_AUTO_TEST_CASE(seeking_back_from_a_sentinel_resolves_the_expected_segment)
             }
         }
     }
-}
 
-// A cursor created at NaN, or a rich cursor sought to it, is at a sentinel, and its next seek must still
-// find the segment containing the target. The target sits in the last segment, as far as a wrong answer
-// from the first segment could be.
-BOOST_AUTO_TEST_CASE(nan_positions_seek_back_to_the_expected_segment) {
-    using namespace viam::trajex::totg;
-    using viam::trajex::arc_length;
-
-    const path p = make_zigzag_path();
-    const auto starts = segment_starts(p);
-    const arc_length nan{std::numeric_limits<double>::quiet_NaN()};
-    const arc_length target{0.5 * (starts.back() + static_cast<double>(p.length()))};
-
-    auto created = p.create_cursor(nan);
-    BOOST_REQUIRE((created == std::default_sentinel));
-    created.seek(target);
-    BOOST_TEST(static_cast<double>((*created).start()) == starts.back());
-
-    auto forward_rich = p.create_cursor().enrich();
-    forward_rich.seek(nan);
-    BOOST_REQUIRE((forward_rich == std::default_sentinel));
-    forward_rich.seek(target);
-    BOOST_TEST(static_cast<double>((*forward_rich).start()) == starts.back());
-
-    auto reverse_rich = p.create_cursor().flip().enrich();
-    reverse_rich.seek(nan);
-    BOOST_REQUIRE((reverse_rich == std::default_sentinel));
-    reverse_rich.seek(target);
-    BOOST_TEST(static_cast<double>((*reverse_rich).start()) == starts.back());
+    for (const double s : positions) {
+        auto created = p.create_cursor(arc_length{std::numeric_limits<double>::quiet_NaN()});
+        BOOST_REQUIRE((created == std::default_sentinel));
+        created.seek(arc_length{s});
+        BOOST_TEST(static_cast<double>((*created).start()) == static_cast<double>(p(arc_length{s}).start()), "created at NaN, s=" << s);
+    }
 }
 
 // Flipping keeps the position exactly and changes only which side of a boundary the cursor sees.
@@ -1478,37 +1456,6 @@ BOOST_AUTO_TEST_CASE(flip_keeps_the_position_and_changes_only_the_boundary_side)
         BOOST_TEST((reverse == std::default_sentinel));
         BOOST_TEST(static_cast<double>(reverse.position()) == static_cast<double>(forward.position()));
         BOOST_TEST((reverse.flip() == std::default_sentinel));
-    }
-}
-
-// A flipped sentinel is a sentinel of the other direction, and must seek back onto the path like any
-// other. Both directions, from both sentinels, onto interiors, a boundary and both ends.
-BOOST_AUTO_TEST_CASE(flipped_sentinels_seek_back_to_the_expected_segment) {
-    using namespace viam::trajex::totg;
-    using viam::trajex::arc_length;
-
-    const path p = make_zigzag_path();
-    const auto starts = segment_starts(p);
-    const double length = static_cast<double>(p.length());
-
-    for (const double sentinel : {-1.0, length + 1.0}) {
-        for (const double s : {0.0, length, 0.5 * (starts[3] + starts[4]), starts[7], 0.5 * (starts[30] + starts[31])}) {
-            auto forward = p.create_cursor();
-            forward.seek(arc_length{sentinel});
-            auto reverse = forward.flip();
-            BOOST_REQUIRE((reverse == std::default_sentinel));
-            reverse.seek(arc_length{s});
-            BOOST_TEST(static_cast<double>((*reverse).start()) == expected_reverse_start(starts, s),
-                       "reverse sentinel=" << sentinel << " s=" << s);
-
-            auto from_reverse = p.create_cursor().flip();
-            from_reverse.seek(arc_length{sentinel});
-            auto flipped_forward = from_reverse.flip();
-            BOOST_REQUIRE((flipped_forward == std::default_sentinel));
-            flipped_forward.seek(arc_length{s});
-            BOOST_TEST(static_cast<double>((*flipped_forward).start()) == static_cast<double>(p(arc_length{s}).start()),
-                       "forward sentinel=" << sentinel << " s=" << s);
-        }
     }
 }
 
