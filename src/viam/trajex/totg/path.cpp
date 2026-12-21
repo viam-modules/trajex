@@ -793,10 +793,17 @@ path path::create(const waypoint_accumulator& waypoints, const options& opts) {
         }
 
         // There is no blend, or no room for one on the path, so we emit the line from current_position
-        // to the locus and stop there.
-        segments.push_back(
-            {.seg = segment{segment::linear{current_position, incoming.unit, arc_length{dist_to_locus}}}, .start = cumulative_length});
-        cumulative_length += arc_length{dist_to_locus};
+        // to the locus and stop there. A line with no interior would repeat the next segment's start, so
+        // we skip it and go straight to the locus. Skipping the last line would leave the path short of
+        // its destination, so we throw instead. Deduplication should have removed a leg this short.
+        const auto line_end = cumulative_length + arc_length{dist_to_locus};
+        if (has_interior(cumulative_length, line_end)) {
+            segments.push_back(
+                {.seg = segment{segment::linear{current_position, incoming.unit, arc_length{dist_to_locus}}}, .start = cumulative_length});
+            cumulative_length = line_end;
+        } else if (next == waypoints_range.end()) {
+            throw std::invalid_argument{"Path ends with a leg too short to traverse"};
+        }
 
         xt::noalias(current_position) = *locus;
         outgoing.half_taken_at_start = false;
@@ -1063,8 +1070,9 @@ auto path::basic_cursor<D>::enrich() const -> rich {
 
 // The two directions disagree only exactly on a boundary, where the forward cursor sees the segment
 // starting there and the reverse cursor the one ending there. Each boundary is stored once, as the next
-// segment's start, so the comparison is exact. A sentinel position never equals a bound. The first and
-// last segments have no neighbour to step to.
+// segment's start, so the comparison is exact. Segment starts strictly increase, so one step always
+// reaches the other side. A sentinel position never equals a bound. The first and last segments have no
+// neighbour to step to.
 template <path::cursor_direction D>
 auto path::basic_cursor<D>::flip() const -> flipped {
     auto containing = segment_;

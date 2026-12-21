@@ -28,13 +28,19 @@ waypoint_accumulator deduplicate_waypoints(const waypoint_accumulator& waypoints
         }
     });
 
-    // Ensure the original last waypoint is preserved exactly as the destination.
-    // If it was deduplicated away, replace the last kept point with it. If the
-    // entire sequence collapsed to a single point, leave it as the start and let
-    // path creation fail with a clear error.
-    if ((result.size() > 1) && (result.back() != waypoints.back())) {
-        result.pop_back();
-        result.add_waypoint(waypoints.back());
+    // The original last waypoint is the destination, and is kept exactly. If deduplication dropped it, it
+    // replaces every kept point within the tolerance of it, so that the final leg is longer than the
+    // tolerance. The first point always stays. If the destination is within the tolerance of that too, the
+    // whole sequence collapsed to one point, and we leave it that way for path creation to reject.
+    const auto& destination = waypoints.back();
+    const auto near_destination = [&] { return xt::norm_linf(result.back() - destination)() <= tolerance; };
+    if (result.back() != destination) {
+        while ((result.size() > 1) && near_destination()) {
+            result.pop_back();
+        }
+        if (!near_destination()) {
+            result.add_waypoint(destination);
+        }
     }
 
     return result;
