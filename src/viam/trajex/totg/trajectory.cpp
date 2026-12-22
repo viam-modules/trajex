@@ -1527,9 +1527,9 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                     next_point = point_on_step(current_point, next_point, segment.end());
                 }
 
-                // Advance the path cursor to the arc length we just computed above. Note that this intentionally
-                // moves us to the next segment if we are on a boundary. We want to evaluate limits against the constraints
-                // as we will see them moving forward.
+                // Advance the path cursor to the arc length we just computed above. On a boundary this intentionally
+                // moves us into the next segment, because the curves probed here are the ones the next step departs
+                // with. The landing is also held to the segment it arrived through, below.
                 cache.path_cursor.seek(next_point.s);
                 const auto next_segment = *cache.path_cursor;
 
@@ -1537,6 +1537,17 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 const auto& next_curves = probed.emplace(next_point.s, compute_limit_curves(cache.path_cursor, traj.options_)).second;
                 auto next_s_dot_max_acc = next_curves.s_dot_max_acc;
                 auto next_s_dot_max_vel = next_curves.s_dot_max_vel;
+
+                // A step that lands on a boundary arrived through the segment ending there, and must respect that
+                // segment's limits as well as the next one's. Where the acceleration curve steps up at the boundary,
+                // the segment ending there is the stricter of the two. We hold the landing to the lower curves of the
+                // two sides. A breach of the near side then bisects back inside that segment, and the switching point
+                // search from there sees the boundary ahead.
+                if (next_segment.start() != current_segment.start()) {
+                    const auto near_curves = compute_limit_curves(cache.path_cursor.plain().flip(), traj.options_);
+                    next_s_dot_max_acc = std::min(next_s_dot_max_acc, near_curves.s_dot_max_acc);
+                    next_s_dot_max_vel = std::min(next_s_dot_max_vel, near_curves.s_dot_max_vel);
+                }
 
                 // If bounds were returned, we are following the limit curve. Try to get on the curve, if we can.
                 if (s_ddot_bounds) {
