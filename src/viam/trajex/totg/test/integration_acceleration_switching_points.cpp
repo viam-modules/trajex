@@ -76,7 +76,7 @@ BOOST_AUTO_TEST_SUITE(acceleration_switching_point_search)
 //
 // Every switching point sits where one joint carries the whole curvature, 2 s_dot^2 = 1, so at s_dot = 1/sqrt(2).
 //
-// TODO(RSDK-13890): Remove these required tolerances. Joint y is extremal where the first arc leaves the line,
+// TODO(RSDK-12850): Remove these required tolerances. Joint y is extremal where the first arc leaves the line,
 // so the acceleration departing onto the arc should be zero, but the mandate is taken epsilon inside the arc
 // and the trajectory leaves accelerating.
 BOOST_AUTO_TEST_CASE(cube_walk_finds_extremum_where_two_arcs_meet) {
@@ -119,11 +119,11 @@ BOOST_AUTO_TEST_CASE(cube_walk_finds_extremum_where_two_arcs_meet) {
 
 // The extremum is at the first arc's end only, so the join is found through the segment after it alone.
 //
-// TODO(RSDK-13890): Fails today. Joints x and y are extremal where the first arc leaves the line, and eq. 38
+// TODO(RSDK-12850): Fails today. Joints x and y are extremal where the first arc leaves the line, and eq. 38
 // Case B decides that boundary from s_ddot_max sampled epsilon inside the arc, which says it is not a switching
 // point. At an extremal boundary the acceleration departing onto the arc is zero, which says it is. Missing it,
 // backward integration from the join runs into the limit curve.
-BOOST_AUTO_TEST_CASE(RSDK_13890_diagonal_walk_finds_extremum_ending_the_first_arc, *boost::unit_test::disabled()) {
+BOOST_AUTO_TEST_CASE(RSDK_12850_diagonal_walk_finds_extremum_ending_the_first_arc, *boost::unit_test::disabled()) {
     trajectory_test_fixture fixture(3);
     configure_arc_join(fixture, k_diagonal_walk, k_diagonal_velocity, k_diagonal_acceleration);
     fixture.allow_any_events().enable_event_collection();
