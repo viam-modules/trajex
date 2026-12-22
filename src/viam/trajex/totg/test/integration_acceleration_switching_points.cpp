@@ -60,9 +60,13 @@ void check_extremum_switching_point_at_join(const trajectory& traj, const trajec
 // every joint it moves has some velocity at its start and none is extremal there. With x slower than y, the
 // second arc's limit curve rises away from the join while the first's falls into it, so the join is a minimum,
 // and z's limit is chosen so the curve is continuous across it.
-const xmatrix<> k_diagonal_walk = {{0.0, 0.0, 0.0}, {0.0, 0.0, 2.0}, {1.0, 1.0, 2.0}, {2.0, 0.0, 2.0}};
-const xvector<> k_diagonal_acceleration = {1.0, 2.0, 3.0 / std::sqrt(2.0)};
-const xvector<> k_diagonal_velocity = {10.0, 10.0, 10.0};
+xmatrix<> diagonal_walk() {
+    return {{0.0, 0.0, 0.0}, {0.0, 0.0, 2.0}, {1.0, 1.0, 2.0}, {2.0, 0.0, 2.0}};
+}
+
+void configure_diagonal_walk(trajectory_test_fixture& fixture, const xmatrix<>& waypoints) {
+    configure_arc_join(fixture, waypoints, xvector<>{10.0, 10.0, 10.0}, xvector<>{1.0, 2.0, 3.0 / std::sqrt(2.0)});
+}
 
 }  // namespace
 
@@ -125,7 +129,7 @@ BOOST_AUTO_TEST_CASE(cube_walk_finds_extremum_where_two_arcs_meet) {
 // backward integration from the join runs into the limit curve.
 BOOST_AUTO_TEST_CASE(RSDK_12850_diagonal_walk_finds_extremum_ending_the_first_arc, *boost::unit_test::disabled()) {
     trajectory_test_fixture fixture(3);
-    configure_arc_join(fixture, k_diagonal_walk, k_diagonal_velocity, k_diagonal_acceleration);
+    configure_diagonal_walk(fixture, diagonal_walk());
     fixture.allow_any_events().enable_event_collection();
     const trajectory traj = fixture.create_and_validate();
     check_extremum_switching_point_at_join(traj, *fixture.collector_);
@@ -139,8 +143,7 @@ BOOST_AUTO_TEST_CASE(RSDK_12850_diagonal_walk_finds_extremum_ending_the_first_ar
 // allowance at an arc's start. Missing it, backward integration from the arc's end runs into the limit curve.
 BOOST_AUTO_TEST_CASE(RSDK_12850_reversed_diagonal_walk_finds_extremum_starting_the_second_arc, *boost::unit_test::disabled()) {
     trajectory_test_fixture fixture(3);
-    const xmatrix<> reversed = xt::flip(k_diagonal_walk, 0);
-    configure_arc_join(fixture, reversed, k_diagonal_velocity, k_diagonal_acceleration);
+    configure_diagonal_walk(fixture, xt::flip(diagonal_walk(), 0));
     fixture.allow_any_events().enable_event_collection();
     const trajectory traj = fixture.create_and_validate();
     check_extremum_switching_point_at_join(traj, *fixture.collector_);
