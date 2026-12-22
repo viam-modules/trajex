@@ -849,6 +849,7 @@ if (VIAM_TRAJEX_BUILD_TESTS)
       src/viam/trajex/totg/test/trajectory.cpp
       src/viam/trajex/totg/test/uniform_sampler.cpp
       src/viam/trajex/totg/test/integration_end_to_end.cpp
+      src/viam/trajex/totg/test/integration_acceleration_switching_points.cpp
       src/viam/trajex/totg/test/integration_extremal_paths.cpp
       src/viam/trajex/totg/test/integration_velocity_switching_points.cpp
       src/viam/trajex/totg/test/integration_zero_limit_joint.cpp

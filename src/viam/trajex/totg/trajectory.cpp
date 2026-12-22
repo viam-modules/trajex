@@ -600,35 +600,33 @@ std::optional<switching_point> find_acceleration_switching_point(path::cursor cu
                     // limit curve is continuous across the boundary. Check continuity before sampling.
                     auto before_candidate = std::max(arc_length{0.0}, candidate_extremum - arc_length{opt.epsilon});
                     auto before_candidate_segment = current_segment;
-                    if (before_candidate < current_segment.start()) {
-                        if (auto base = path::cursor{cursor}.seek(candidate_extremum).base(); base != cursor.path().begin()) {
-                            // Get the segment prior
-                            auto prior_segment = *--base;
+                    if (before_candidate < current_segment.start() && current_segment.start() > arc_length{0.0}) {
+                        // A reverse cursor at our segment's start sees the segment ending there.
+                        auto prior_segment = *path::cursor{cursor}.seek(current_segment.start()).flip();
 
-                            // Can't cross more than one segment, so clamp to the beginning of the prior segment.
-                            before_candidate = std::max(before_candidate, prior_segment.start());
+                        // Can't cross more than one segment, so clamp to the beginning of the prior segment.
+                        before_candidate = std::max(before_candidate, prior_segment.start());
 
-                            // Evaluate the limit curve at the end of the prior segment
-                            const auto q_prime_end_prior = prior_segment.tangent(prior_segment.end());
-                            const auto q_double_prime_end_prior = prior_segment.curvature(prior_segment.end());
+                        // Evaluate the limit curve at the end of the prior segment
+                        const auto q_prime_end_prior = prior_segment.tangent(prior_segment.end());
+                        const auto q_double_prime_end_prior = prior_segment.curvature(prior_segment.end());
 
-                            // Compute acceleration limit curve at end of the prior segment
-                            const auto s_dot_max_acc_end_prior =
-                                compute_acceleration_limit(q_prime_end_prior, q_double_prime_end_prior, opt.max_acceleration);
+                        // Compute acceleration limit curve at end of the prior segment
+                        const auto s_dot_max_acc_end_prior =
+                            compute_acceleration_limit(q_prime_end_prior, q_double_prime_end_prior, opt.max_acceleration);
 
-                            // Evaluate the limit curve at the beginning of the current segment
-                            const auto q_prime_begin_current = current_segment.tangent(current_segment.start());
-                            const auto q_double_prime_begin_current = current_segment.curvature(current_segment.start());
+                        // Evaluate the limit curve at the beginning of the current segment
+                        const auto q_prime_begin_current = current_segment.tangent(current_segment.start());
+                        const auto q_double_prime_begin_current = current_segment.curvature(current_segment.start());
 
-                            // Compute acceleration limit curve at beginning of current segment
-                            const auto s_dot_max_acc_begin_current =
-                                compute_acceleration_limit(q_prime_begin_current, q_double_prime_begin_current, opt.max_acceleration);
+                        // Compute acceleration limit curve at beginning of current segment
+                        const auto s_dot_max_acc_begin_current =
+                            compute_acceleration_limit(q_prime_begin_current, q_double_prime_begin_current, opt.max_acceleration);
 
-                            // Check if we have continuity into the prior segment. If so, we can cross the boundary. Otherwise, we're
-                            // stuck in this segment.
-                            if (opt.epsilon.wrap(s_dot_max_acc_end_prior) == opt.epsilon.wrap(s_dot_max_acc_begin_current)) {
-                                before_candidate_segment = prior_segment;
-                            }
+                        // Check if we have continuity into the prior segment. If so, we can cross the boundary. Otherwise, we're
+                        // stuck in this segment.
+                        if (opt.epsilon.wrap(s_dot_max_acc_end_prior) == opt.epsilon.wrap(s_dot_max_acc_begin_current)) {
+                            before_candidate_segment = prior_segment;
                         }
                     }
 
@@ -637,41 +635,33 @@ std::optional<switching_point> find_acceleration_switching_point(path::cursor cu
 
                     auto after_candidate = std::min(cursor.path().length(), candidate_extremum + arc_length{opt.epsilon});
                     auto after_candidate_segment = current_segment;
-                    if (after_candidate > current_segment.end()) {
-                        // Need to be a little more careful in this case. The one liner we used above for the moving backward
-                        // case doesn't work when moving forward, because if the candidate is at the boundary, we will move to the next
-                        // segment.
-                        auto base = path::cursor{cursor}.seek(candidate_extremum).base();
-                        if (base == cursor.base()) {
-                            ++base;
-                        }
-                        if (base != cursor.path().end()) {
-                            auto next_segment = *base;
+                    if (after_candidate > current_segment.end() && current_segment.end() < cursor.path().length()) {
+                        // A forward cursor at our segment's end sees the segment starting there.
+                        auto next_segment = *path::cursor{cursor}.seek(current_segment.end());
 
-                            // Can't cross more than one segment, so clamp to the end of the next segment.
-                            after_candidate = std::min(after_candidate, next_segment.end());
+                        // Can't cross more than one segment, so clamp to the end of the next segment.
+                        after_candidate = std::min(after_candidate, next_segment.end());
 
-                            // Evaluate the limit curve at the end of the current segment
-                            const auto q_prime_end_current = current_segment.tangent(current_segment.end());
-                            const auto q_double_prime_end_current = current_segment.curvature(current_segment.end());
+                        // Evaluate the limit curve at the end of the current segment
+                        const auto q_prime_end_current = current_segment.tangent(current_segment.end());
+                        const auto q_double_prime_end_current = current_segment.curvature(current_segment.end());
 
-                            // Compute acceleration limit curve at end of current segment
-                            const auto s_dot_max_acc_end_current =
-                                compute_acceleration_limit(q_prime_end_current, q_double_prime_end_current, opt.max_acceleration);
+                        // Compute acceleration limit curve at end of current segment
+                        const auto s_dot_max_acc_end_current =
+                            compute_acceleration_limit(q_prime_end_current, q_double_prime_end_current, opt.max_acceleration);
 
-                            // Evaluate the limit curve at the beginning of the next segment
-                            const auto q_prime_start_next = next_segment.tangent(next_segment.start());
-                            const auto q_double_prime_start_next = next_segment.curvature(next_segment.start());
+                        // Evaluate the limit curve at the beginning of the next segment
+                        const auto q_prime_start_next = next_segment.tangent(next_segment.start());
+                        const auto q_double_prime_start_next = next_segment.curvature(next_segment.start());
 
-                            // Compute acceleration limit curve at beginning of next segment
-                            const auto s_dot_max_acc_start_next =
-                                compute_acceleration_limit(q_prime_start_next, q_double_prime_start_next, opt.max_acceleration);
+                        // Compute acceleration limit curve at beginning of next segment
+                        const auto s_dot_max_acc_start_next =
+                            compute_acceleration_limit(q_prime_start_next, q_double_prime_start_next, opt.max_acceleration);
 
-                            // Check if we have continuity into the next segment. If so, we can cross the boundary. Otherwise, we're
-                            // stuck in this segment.
-                            if (opt.epsilon.wrap(s_dot_max_acc_end_current) == opt.epsilon.wrap(s_dot_max_acc_start_next)) {
-                                after_candidate_segment = next_segment;
-                            }
+                        // Check if we have continuity into the next segment. If so, we can cross the boundary. Otherwise, we're
+                        // stuck in this segment.
+                        if (opt.epsilon.wrap(s_dot_max_acc_end_current) == opt.epsilon.wrap(s_dot_max_acc_start_next)) {
+                            after_candidate_segment = next_segment;
                         }
                     }
 
