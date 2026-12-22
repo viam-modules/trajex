@@ -1,7 +1,9 @@
 // Waypoint accumulator tests
 // Extracted from test.cpp lines 18-148
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <concepts>
 #include <vector>
 
@@ -336,6 +338,26 @@ BOOST_AUTO_TEST_CASE(deduplicate_preserves_last_waypoint) {
     BOOST_REQUIRE_EQUAL(result.size(), 2);
     BOOST_CHECK_EQUAL(result[0](0), 0.0);
     BOOST_CHECK_EQUAL(result[1](0), 55.0);
+}
+
+// The destination is always kept, so when deduplication drops it, it takes the place of the last point
+// that was kept. That point may not be the only one within the tolerance of the destination. Here the
+// second waypoint is only delta away, and keeping it would leave a final leg of delta.
+BOOST_AUTO_TEST_CASE(deduplicate_restored_last_waypoint_respects_tolerance) {
+    using namespace viam::trajex::totg;
+    constexpr double k_tolerance = 1e-5;
+    constexpr double k_delta = 1e-14;
+    const xmatrix<> waypoints = {{0.0, 0.0}, {1.0, 0.0}, {1.0, k_tolerance + k_delta}, {1.0, k_delta}};
+    const auto result = deduplicate_waypoints(waypoint_accumulator{waypoints}, k_tolerance);
+    BOOST_REQUIRE_GE(result.size(), 2);
+    for (std::size_t i = 1; i < result.size(); ++i) {
+        BOOST_TEST_CONTEXT("Leg " << i) {
+            const auto leg = std::max(std::abs(result[i](0) - result[i - 1](0)), std::abs(result[i](1) - result[i - 1](1)));
+            BOOST_CHECK_GT(leg, k_tolerance);
+        }
+    }
+    BOOST_CHECK_EQUAL(result[result.size() - 1](0), 1.0);
+    BOOST_CHECK_EQUAL(result[result.size() - 1](1), k_delta);
 }
 
 // The accepting cases are here too. The rest of the suite only builds from an xmatrix<>, so

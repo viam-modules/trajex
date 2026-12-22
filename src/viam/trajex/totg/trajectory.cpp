@@ -25,6 +25,7 @@
 #endif
 
 #include <viam/trajex/totg/path.hpp>
+#include <viam/trajex/totg/private/cursor.hpp>
 #include <viam/trajex/totg/private/phase_plane_slope.hpp>
 #include <viam/trajex/totg/uniform_sampler.hpp>
 #include <viam/trajex/types/arc_length.hpp>
@@ -599,35 +600,33 @@ std::optional<switching_point> find_acceleration_switching_point(path::cursor cu
                     // limit curve is continuous across the boundary. Check continuity before sampling.
                     auto before_candidate = std::max(arc_length{0.0}, candidate_extremum - arc_length{opt.epsilon});
                     auto before_candidate_segment = current_segment;
-                    if (before_candidate < current_segment.start()) {
-                        if (auto base = path::cursor{cursor}.seek(candidate_extremum).base(); base != cursor.path().begin()) {
-                            // Get the segment prior
-                            auto prior_segment = *--base;
+                    if (before_candidate < current_segment.start() && current_segment.start() > arc_length{0.0}) {
+                        // A reverse cursor at our segment's start sees the segment ending there.
+                        auto prior_segment = *path::cursor{cursor}.seek(current_segment.start()).flip();
 
-                            // Can't cross more than one segment, so clamp to the beginning of the prior segment.
-                            before_candidate = std::max(before_candidate, prior_segment.start());
+                        // Can't cross more than one segment, so clamp to the beginning of the prior segment.
+                        before_candidate = std::max(before_candidate, prior_segment.start());
 
-                            // Evaluate the limit curve at the end of the prior segment
-                            const auto q_prime_end_prior = prior_segment.tangent(prior_segment.end());
-                            const auto q_double_prime_end_prior = prior_segment.curvature(prior_segment.end());
+                        // Evaluate the limit curve at the end of the prior segment
+                        const auto q_prime_end_prior = prior_segment.tangent(prior_segment.end());
+                        const auto q_double_prime_end_prior = prior_segment.curvature(prior_segment.end());
 
-                            // Compute acceleration limit curve at end of the prior segment
-                            const auto s_dot_max_acc_end_prior =
-                                compute_acceleration_limit(q_prime_end_prior, q_double_prime_end_prior, opt.max_acceleration);
+                        // Compute acceleration limit curve at end of the prior segment
+                        const auto s_dot_max_acc_end_prior =
+                            compute_acceleration_limit(q_prime_end_prior, q_double_prime_end_prior, opt.max_acceleration);
 
-                            // Evaluate the limit curve at the beginning of the current segment
-                            const auto q_prime_begin_current = current_segment.tangent(current_segment.start());
-                            const auto q_double_prime_begin_current = current_segment.curvature(current_segment.start());
+                        // Evaluate the limit curve at the beginning of the current segment
+                        const auto q_prime_begin_current = current_segment.tangent(current_segment.start());
+                        const auto q_double_prime_begin_current = current_segment.curvature(current_segment.start());
 
-                            // Compute acceleration limit curve at beginning of current segment
-                            const auto s_dot_max_acc_begin_current =
-                                compute_acceleration_limit(q_prime_begin_current, q_double_prime_begin_current, opt.max_acceleration);
+                        // Compute acceleration limit curve at beginning of current segment
+                        const auto s_dot_max_acc_begin_current =
+                            compute_acceleration_limit(q_prime_begin_current, q_double_prime_begin_current, opt.max_acceleration);
 
-                            // Check if we have continuity into the prior segment. If so, we can cross the boundary. Otherwise, we're
-                            // stuck in this segment.
-                            if (opt.epsilon.wrap(s_dot_max_acc_end_prior) == opt.epsilon.wrap(s_dot_max_acc_begin_current)) {
-                                before_candidate_segment = prior_segment;
-                            }
+                        // Check if we have continuity into the prior segment. If so, we can cross the boundary. Otherwise, we're
+                        // stuck in this segment.
+                        if (opt.epsilon.wrap(s_dot_max_acc_end_prior) == opt.epsilon.wrap(s_dot_max_acc_begin_current)) {
+                            before_candidate_segment = prior_segment;
                         }
                     }
 
@@ -636,41 +635,33 @@ std::optional<switching_point> find_acceleration_switching_point(path::cursor cu
 
                     auto after_candidate = std::min(cursor.path().length(), candidate_extremum + arc_length{opt.epsilon});
                     auto after_candidate_segment = current_segment;
-                    if (after_candidate > current_segment.end()) {
-                        // Need to be a little more careful in this case. The one liner we used above for the moving backward
-                        // case doesn't work when moving forward, because if the candidate is at the boundary, we will move to the next
-                        // segment.
-                        auto base = path::cursor{cursor}.seek(candidate_extremum).base();
-                        if (base == cursor.base()) {
-                            ++base;
-                        }
-                        if (base != cursor.path().end()) {
-                            auto next_segment = *base;
+                    if (after_candidate > current_segment.end() && current_segment.end() < cursor.path().length()) {
+                        // A forward cursor at our segment's end sees the segment starting there.
+                        auto next_segment = *path::cursor{cursor}.seek(current_segment.end());
 
-                            // Can't cross more than one segment, so clamp to the end of the next segment.
-                            after_candidate = std::min(after_candidate, next_segment.end());
+                        // Can't cross more than one segment, so clamp to the end of the next segment.
+                        after_candidate = std::min(after_candidate, next_segment.end());
 
-                            // Evaluate the limit curve at the end of the current segment
-                            const auto q_prime_end_current = current_segment.tangent(current_segment.end());
-                            const auto q_double_prime_end_current = current_segment.curvature(current_segment.end());
+                        // Evaluate the limit curve at the end of the current segment
+                        const auto q_prime_end_current = current_segment.tangent(current_segment.end());
+                        const auto q_double_prime_end_current = current_segment.curvature(current_segment.end());
 
-                            // Compute acceleration limit curve at end of current segment
-                            const auto s_dot_max_acc_end_current =
-                                compute_acceleration_limit(q_prime_end_current, q_double_prime_end_current, opt.max_acceleration);
+                        // Compute acceleration limit curve at end of current segment
+                        const auto s_dot_max_acc_end_current =
+                            compute_acceleration_limit(q_prime_end_current, q_double_prime_end_current, opt.max_acceleration);
 
-                            // Evaluate the limit curve at the beginning of the next segment
-                            const auto q_prime_start_next = next_segment.tangent(next_segment.start());
-                            const auto q_double_prime_start_next = next_segment.curvature(next_segment.start());
+                        // Evaluate the limit curve at the beginning of the next segment
+                        const auto q_prime_start_next = next_segment.tangent(next_segment.start());
+                        const auto q_double_prime_start_next = next_segment.curvature(next_segment.start());
 
-                            // Compute acceleration limit curve at beginning of next segment
-                            const auto s_dot_max_acc_start_next =
-                                compute_acceleration_limit(q_prime_start_next, q_double_prime_start_next, opt.max_acceleration);
+                        // Compute acceleration limit curve at beginning of next segment
+                        const auto s_dot_max_acc_start_next =
+                            compute_acceleration_limit(q_prime_start_next, q_double_prime_start_next, opt.max_acceleration);
 
-                            // Check if we have continuity into the next segment. If so, we can cross the boundary. Otherwise, we're
-                            // stuck in this segment.
-                            if (opt.epsilon.wrap(s_dot_max_acc_end_current) == opt.epsilon.wrap(s_dot_max_acc_start_next)) {
-                                after_candidate_segment = next_segment;
-                            }
+                        // Check if we have continuity into the next segment. If so, we can cross the boundary. Otherwise, we're
+                        // stuck in this segment.
+                        if (opt.epsilon.wrap(s_dot_max_acc_end_current) == opt.epsilon.wrap(s_dot_max_acc_start_next)) {
+                            after_candidate_segment = next_segment;
                         }
                     }
 
@@ -1536,9 +1527,9 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                     next_point = point_on_step(current_point, next_point, segment.end());
                 }
 
-                // Advance the path cursor to the arc length we just computed above. Note that this intentionally
-                // moves us to the next segment if we are on a boundary. We want to evaluate limits against the constraints
-                // as we will see them moving forward.
+                // Advance the path cursor to the arc length we just computed above. On a boundary this intentionally
+                // moves us into the next segment, because the curves probed here are the ones the next step departs
+                // with. The landing is also held to the segment it arrived through, below.
                 cache.path_cursor.seek(next_point.s);
                 const auto next_segment = *cache.path_cursor;
 
@@ -1546,6 +1537,17 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 const auto& next_curves = probed.emplace(next_point.s, compute_limit_curves(cache.path_cursor, traj.options_)).second;
                 auto next_s_dot_max_acc = next_curves.s_dot_max_acc;
                 auto next_s_dot_max_vel = next_curves.s_dot_max_vel;
+
+                // A step that lands on a boundary arrived through the segment ending there, and must respect that
+                // segment's limits as well as the next one's. Where the acceleration curve steps up at the boundary,
+                // the segment ending there is the stricter of the two. We hold the landing to the lower curves of the
+                // two sides. A breach of the near side then bisects back inside that segment, and the switching point
+                // search from there sees the boundary ahead.
+                if (next_segment.start() != current_segment.start()) {
+                    const auto near_curves = compute_limit_curves(cache.path_cursor.plain().flip(), traj.options_);
+                    next_s_dot_max_acc = std::min(next_s_dot_max_acc, near_curves.s_dot_max_acc);
+                    next_s_dot_max_vel = std::min(next_s_dot_max_vel, near_curves.s_dot_max_vel);
+                }
 
                 // If bounds were returned, we are following the limit curve. Try to get on the curve, if we can.
                 if (s_ddot_bounds) {
@@ -1886,15 +1888,11 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 const auto& current_point = backwards_points.back();
                 backwards_cursor.seek(current_point.s);
 
-                // The segment this step integrates into. Standing on the start of a segment (possibly because
-                // backward integration got clamped to it), the cursor's natural resolution names the segment to
-                // our right, which we are leaving; the step goes into the one on our left.
-                auto into_segment_iter = backwards_cursor.base();
-                if (current_point.s == (*into_segment_iter).start()) {
-                    assert(into_segment_iter != traj.path().begin());
-                    --into_segment_iter;
-                }
-                const auto into_segment = *into_segment_iter;
+                // Find the segment this step integrates into. Standing on the start of a segment, possibly
+                // because backward integration was clamped to it, the forward cursor names the segment to our
+                // right, which we are leaving. The step goes into the one on our left, which is what a reverse
+                // cursor names. Flip the plain cursor, since flipping a rich one allocates.
+                const auto into_segment = *backwards_cursor.plain().flip();
 
                 // Compute the acceleration we should use at this phase point..
                 const auto [s_ddot_desired, s_ddot_mandated] = [&] {
@@ -2396,9 +2394,9 @@ trajectory::cursor trajectory::create_cursor() const {
 }
 
 trajectory::cursor::cursor(const class trajectory* traj)
-    : traj_{traj}, time_hint_{traj->integration_points_.begin()}, path_cursor_{traj->path_.create_cursor().enrich()} {
+    : traj_{traj}, point_{traj->integration_points_.begin()}, path_cursor_{traj->path_.create_cursor().enrich()} {
     // Constructor initializes cursor at trajectory start (t=0, s=0)
-    // time_hint_ points to first integration point (if any)
+    // point_ points to first integration point (if any)
     // path_cursor_ is at arc length 0 by default
 }
 
@@ -2421,12 +2419,11 @@ void trajectory::cursor::sample(struct trajectory::sample& into) const {
         throw std::out_of_range{"Cannot sample cursor at sentinel position"};
     }
 
-    assert(time_hint_ != traj_->get_integration_points().end());
-    assert(time_hint_->time <= time_);
+    assert(point_ != traj_->get_integration_points().end());
+    assert(point_->time <= time_);
 
-    // Use the time hint for O(1) lookup of the integration point at or before current time.
-    // The hint is maintained by seek() to always point to the correct interval.
-    const integration_point& p0 = *time_hint_;
+    // The cursor holds the integration point at or before the current time, kept by seek().
+    const integration_point& p0 = *point_;
 
     // Interpolate path space (s, s_dot, s_ddot) using piecewise constant acceleration between
     // integration points. This is the standard kinematic model: constant acceleration
@@ -2475,15 +2472,15 @@ void trajectory::cursor::sample(struct trajectory::sample& into) const {
 }
 
 void trajectory::cursor::update_path_cursor_position_(seconds t) {
-    // Postcondition: seek() must position time_hint_ correctly
-    assert(time_hint_ != traj_->get_integration_points().end());
-    assert(time_hint_->time <= t);
+    // Postcondition: seek() must position point_ correctly
+    assert(point_ != traj_->get_integration_points().end());
+    assert(point_->time <= t);
 
-    // Interpolate arc length at time t using constant acceleration motion from time_hint_
+    // Interpolate arc length at time t using constant acceleration motion from point_
     // s(t) = s0 + s_dot0 * dt + 0.5 * s_ddot0 * dt^2
     // This assumes piecewise constant acceleration between TOTG integration points
 
-    const auto& p0 = *time_hint_;
+    const auto& p0 = *point_;
     const auto dt = (t - p0.time);
     const auto s_interp = p0.s + (p0.s_dot * dt) + (0.5 * p0.s_ddot * dt * dt);
 
@@ -2499,86 +2496,31 @@ void trajectory::cursor::update_path_cursor_position_(seconds t) {
 trajectory::cursor& trajectory::cursor::seek(seconds t) {
     // Use +/-infinity sentinels for out-of-bounds positions, matching the pattern used by
     // path::cursor. This allows algorithms to detect when they've stepped beyond trajectory
-    // bounds without throwing exceptions on every overstep.
-    if (t < seconds{0.0}) {
+    // bounds without throwing exceptions on every overstep. As there, we park point_ on the
+    // first or last integration point. It then still contains the time, and a seek back into
+    // the trajectory starts from it.
+    const auto& points = traj_->get_integration_points();
+
+    // Negated so that a NaN time, which fails every comparison, parks here too instead of reaching the
+    // interpolation below.
+    if (!(t >= seconds{0.0})) {
         time_ = seconds{-std::numeric_limits<double>::infinity()};
+        point_ = points.begin();
         return *this;
     }
     if (t > traj_->duration()) {
         time_ = seconds{std::numeric_limits<double>::infinity()};
+        point_ = std::prev(points.end());
         return *this;
     }
 
+    assert(point_ != points.end());
+
+    // point_ is the integration point at or before the current time, which starts the interval we
+    // interpolate in.
+    const auto motion = t.count() <=> time_.count();
     time_ = t;
-
-    assert(time_hint_ != traj_->get_integration_points().end());
-
-    // Maintain a hint iterator pointing to the integration point at or before current time.
-    // This provides O(1) amortized performance for sequential time queries (the common case
-    // during sampling) by checking nearby integration points before falling back to binary
-    // search for large time jumps.
-    //
-    // Strategy:
-    // 1. Check if current hint is still valid (small forward step within same interval)
-    // 2. Check adjacent intervals (common during uniform sampling)
-    // 3. Binary search for large jumps (rare, but handles arbitrary seeks)
-    //
-    // TODO(RSDK-12770): Optimize hint update by detecting seek direction (forward vs backward from current
-    // position). We can skip checks that won't work based on direction, simplifying logic and
-    // potentially improving performance for directional sequential access patterns.
-
-    const auto& points = traj_->get_integration_points();
-
-    // Fast path: Check if current hint is still valid
-    if (time_hint_ != points.end() && time_hint_->time <= t) {
-        auto next_hint = time_hint_;
-        ++next_hint;
-        if (next_hint == points.end() || t < next_hint->time) {
-            // Hint is still valid, O(1)
-            update_path_cursor_position_(t);
-            return *this;
-        }
-    }
-
-    // Check forward by one (common in sequential forward sampling)
-    if (time_hint_ != points.end()) {
-        auto next_hint = time_hint_;
-        ++next_hint;
-        if (next_hint != points.end() && next_hint->time <= t) {
-            auto next_next = next_hint;
-            ++next_next;
-            if (next_next == points.end() || t < next_next->time) {
-                time_hint_ = next_hint;
-                update_path_cursor_position_(t);
-                return *this;
-            }
-        }
-    }
-
-    // Check backward by one (common in backward integration)
-    if (time_hint_ != points.begin()) {
-        auto prev_hint = time_hint_;
-        --prev_hint;
-        if (prev_hint->time <= t && t < time_hint_->time) {
-            time_hint_ = prev_hint;
-            update_path_cursor_position_(t);
-            return *this;
-        }
-    }
-
-    // Large jump - use binary search (O(log n))
-    // Find first point with time > t (upper_bound)
-    auto it =
-        std::upper_bound(points.begin(), points.end(), t, [](seconds value, const integration_point& point) { return value < point.time; });
-
-    // The point before upper_bound contains our time
-    if (it == points.begin()) {
-        // At or before first point
-        time_hint_ = points.begin();
-    } else {
-        --it;
-        time_hint_ = it;
-    }
+    point_ = seek_from(points, point_, motion, [t](seconds time) { return time <= t; }, &integration_point::time);
 
     update_path_cursor_position_(t);
     return *this;
@@ -2593,12 +2535,8 @@ std::default_sentinel_t trajectory::cursor::end() const noexcept {
     return std::default_sentinel;
 }
 
-bool operator==(const trajectory::cursor& c, std::default_sentinel_t) noexcept {
-    return !std::isfinite(c.time_.count());
-}
-
-bool operator==(std::default_sentinel_t, const trajectory::cursor& c) noexcept {
-    return !std::isfinite(c.time_.count());
+bool trajectory::cursor::operator==(std::default_sentinel_t) const noexcept {
+    return !std::isfinite(time_.count());
 }
 
 }  // namespace viam::trajex::totg

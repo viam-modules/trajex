@@ -698,12 +698,11 @@ class trajectory::integration_event_observer : public trajectory::integration_ob
 ///
 /// Cursor for efficient sequential trajectory sampling.
 ///
-/// Maintains position and dual hint state for O(1) amortized sequential access:
-/// - Time hint: Iterator into samples_ vector for O(1) time lookups
-/// - Path hint: Embedded path::cursor::rich for O(1) path geometry queries, reusing its storage
+/// Holds a time, the integration point that starts the interval containing it, and a
+/// path::cursor::rich at the interpolated arc length, whose storage is reused for path geometry.
 ///
-/// Sequential sampling (the common case) is O(1) amortized because both hints
-/// follow along as the cursor advances through time.
+/// A seek that stays on the same integration point or moves to a neighbouring one costs constant
+/// time. A longer one searches the integration points, in O(log n).
 ///
 /// Samplers control cursor advancement to implement different sampling strategies.
 ///
@@ -727,7 +726,7 @@ class trajectory::cursor {
     /// Samples trajectory at current cursor position.
     ///
     /// Interpolates (s, s_dot, s_ddot) from stored samples, then queries path for exact
-    /// geometry at interpolated arc length. Uses dual hints for O(1) amortized access.
+    /// geometry at interpolated arc length, in constant time.
     ///
     /// @return Sample at current time
     /// @throws std::out_of_range if cursor is at sentinel position or before start
@@ -782,33 +781,25 @@ class trajectory::cursor {
     ///
     /// Compares cursor with end sentinel.
     ///
-    /// @param c Cursor to compare
+    /// The reversed comparison and `!=` come from C++20's rewritten comparisons.
+    ///
     /// @return True if cursor is at sentinel position (past end or invalid)
     ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(const cursor& c, std::default_sentinel_t) noexcept;
-
-    ///
-    /// Compares end sentinel with cursor (reversed order).
-    ///
-    /// @param c Cursor to compare
-    /// @return True if cursor is at sentinel position (past end or invalid)
-    ///
-    friend VIAM_TRAJEX_TOTG_API bool operator==(std::default_sentinel_t, const cursor& c) noexcept;
+    bool operator==(std::default_sentinel_t) const noexcept;
 
    private:
     friend class trajectory;
     VIAM_TRAJEX_TOTG_HIDDEN explicit cursor(const class trajectory* traj);
 
-    // Helper to update path cursor position after time hint is updated
+    // Helper to update path cursor position after point_ is updated
     VIAM_TRAJEX_TOTG_HIDDEN void update_path_cursor_position_(seconds t);
 
     const class trajectory* traj_;
     seconds time_{seconds{0.0}};
 
-    // Hint for O(1) amortized time lookups in integration_points_ vector
-    // Points to the integration point at or before current time_
-    // Maintained by seek/seek_by to avoid repeated binary searches
-    std::vector<integration_point>::const_iterator time_hint_;
+    // The integration point at or before time_, which starts the interval we interpolate in. At a
+    // sentinel it is the first or last point, which contain everything before or after the trajectory.
+    std::vector<integration_point>::const_iterator point_;
 
     // Path cursor for O(1) amortized path geometry queries
     // Positioned at interpolated arc length corresponding to current time_

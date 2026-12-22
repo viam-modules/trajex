@@ -5,6 +5,7 @@
 #include <limits>
 #include <numbers>
 #include <type_traits>
+#include <vector>
 
 #include <viam/trajex/totg/path.hpp>
 #include <viam/trajex/totg/test/test_utils.hpp>
@@ -941,6 +942,32 @@ BOOST_AUTO_TEST_CASE(corner_turning_below_dot_product_resolution_is_blended) {
     BOOST_CHECK(configs_close(first.tangent(first.end()), arc.tangent(arc.start()), k_join_tangent_bound));
     BOOST_CHECK(configs_close(arc.tangent(arc.end()), last.tangent(last.start()), k_join_tangent_bound));
     validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
+}
+
+// The second leg is 1e-16 long, less than half an ULP of the arc length of 10 where it starts. A line for
+// it would have the same start as the line after it, with nothing in between. Segment starts must strictly
+// increase, so we skip the leg. The path still passes within 1e-16 of the waypoint at its end.
+BOOST_AUTO_TEST_CASE(interior_leg_below_arc_length_resolution_is_skipped) {
+    using namespace viam::trajex::totg;
+    const xmatrix<> waypoints = {{0.0, 0.0}, {10.0, 0.0}, {10.0, 1e-16}, {20.0, 1e-16}};
+    const path::options opts{};
+    const auto p = path::create(waypoints, opts);
+
+    const std::vector<path::segment::view> segments(p.begin(), p.end());
+    for (std::size_t k = 1; k < segments.size(); ++k) {
+        BOOST_TEST_CONTEXT("Segment " << k) {
+            BOOST_CHECK_LT(segments[k - 1].start(), segments[k].start());
+        }
+    }
+    validate_path_quality(p, waypoint_accumulator{waypoints}, opts);
+}
+
+// At the end of the path, skipping the same leg would leave the path short of its destination, so
+// `path::create` throws instead.
+BOOST_AUTO_TEST_CASE(final_leg_below_arc_length_resolution_throws) {
+    using namespace viam::trajex::totg;
+    const xmatrix<> waypoints = {{0.0, 0.0}, {10.0, 0.0}, {10.0, 1e-16}};
+    BOOST_CHECK_THROW(static_cast<void>(path::create(waypoints)), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()  // extremal_path_construction_tests
