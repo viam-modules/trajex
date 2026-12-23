@@ -703,4 +703,18 @@ BOOST_AUTO_TEST_CASE(RSDK_14913_gp8_reversal_blend_velocity_escape, *boost::unit
     generate_trajectory_from_replay_file("gp8_reversal_blend_velocity_escape-20261110.trajex-totg-replay.json");
 }
 
+// Forward integration rides the velocity limit curve at s_dot 2.86 until s 42.0637, where the curve falls
+// faster than braking can follow. The switching point search returns a velocity escape at s 42.2717 and
+// s_dot 2.69316, where the braking trajectory is tangent to the curve. The first backward step from it,
+// solved for the acceleration where it lands alone, lands 1.5e-6 above the curve (2.6934928 against
+// 2.6934913), and generation fails because backward integration exceeded the limit curve. The switching
+// point is right and the step is not: solved to be feasible at both of its ends, the same step lands
+// 7.4e-6 under the curve.
+//
+// TODO(RSDK-15074): Enable once backward steps are solved to be feasible at both ends.
+BOOST_AUTO_TEST_CASE(RSDK_15074_backward_step_over_curve_at_velocity_escape_72edfc6f, *boost::unit_test::disabled()) {
+    generate_trajectory_from_replay_file(
+        "njsanding-viam_capture_tag=72edfc6f-e5c1-4698-824f-01aad41c9e2f_94d586de-f78f-40d1-9c5f-2df5dc0df264_arm.trajex-totg-replay.json");
+}
+
 BOOST_AUTO_TEST_SUITE_END()  // replay_regression_tests
