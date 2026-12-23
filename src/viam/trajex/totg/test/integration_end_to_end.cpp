@@ -299,27 +299,6 @@ BOOST_DATA_TEST_CASE(ur_arm_incremental_waypoints_with_reversals,
             .set_legacy_duration_tolerance(10.0);  // Allow 10% duration difference
     }
 
-    // TODO(RSDK-13890): Remove these required tolerances. The worst excess is the same at every waypoint
-    // count. The number of violations grows with the waypoints, so it is recorded per count.
-    if (profile.name == "all_accel_constrained" && num_waypoints >= 5) {
-        static const std::map<std::size_t, std::size_t> arrival_violations = {{5, 194},
-                                                                              {6, 194},
-                                                                              {7, 194},
-                                                                              {8, 194},
-                                                                              {9, 388},
-                                                                              {10, 388},
-                                                                              {11, 388},
-                                                                              {12, 388},
-                                                                              {13, 582},
-                                                                              {14, 582},
-                                                                              {15, 582},
-                                                                              {16, 582},
-                                                                              {17, 776}};
-        fixture.validation = {.phase_plane_point_acceleration_arrival = {
-                                  .desired = k_default_validation_tolerance_percent,
-                                  .required = {{.percent = 1.57, .violations = arrival_violations.at(num_waypoints)}}}};
-    }
-
     fixture.set_max_velocity(profile.max_velocity).set_max_acceleration(profile.max_acceleration).set_max_blend_deviation(0.1);
 
     // Extract subset of waypoints for this iteration
@@ -437,17 +416,6 @@ BOOST_AUTO_TEST_CASE(RSDK_12979_nondifferentiable_switching_point_requires_zero_
 
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-13890): Remove these required tolerances.
-    fixture.validation = {
-        .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                   .required = {{.percent = 101, .violations = 45}}},
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.194, .violations = 1}}},
-        .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                        .required = {{.percent = 0.116, .violations = 1}}},
-        .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 0.261, .violations = 1}}},
-    };
-
     // Very high velocity limits (essentially unconstrained)
     // Very low acceleration limits (the actual constraint)
     fixture.enable_legacy_comparison()
@@ -538,35 +506,20 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
     if (profile.name == "100_vel_100_acc") {
         f.validation = {
             .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                       .required = {{.percent = 102, .violations = 5219}}},
+                                                       .required = {{.percent = 0.764, .violations = 27}}},
             .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.78, .violations = 187}}},
+                                          .required = {{.percent = 0.31, .violations = 47}}},
             .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.512, .violations = 138}}},
+                                                            .required = {{.percent = 0.222, .violations = 28}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.897, .violations = 241}}},
+                                                 .required = {{.percent = 0.441, .violations = 27}}},
         };
     } else if (profile.name == "150_vel_5_acc") {
         f.validation = {
             .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                       .required = {{.percent = 101, .violations = 1593}}},
-            .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.118, .violations = 8}}},
-            .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.125, .violations = 1}}},
+                                                       .required = {{.percent = 0.169, .violations = 1}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.201, .violations = 24}}},
-        };
-    } else if (profile.name == "5_vel_150_acc") {
-        f.validation = {
-            .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                       .required = {{.percent = 0.208, .violations = 28}}},
-            .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.136, .violations = 4}}},
-            .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.119, .violations = 3}}},
-            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.162, .violations = 10}}},
         };
     }
 
