@@ -1934,14 +1934,6 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                     throw std::runtime_error{"TOTG algorithm error: backward integration must decrease s"};
                 }
 
-                // It should not be possible to integrate backwards to the beginning of time without
-                // intersecting the forward trajectory along the way.
-                if (next_point.s <= arc_length{0.0}) {
-                    throw std::runtime_error{
-                        "TOTG algorithm error: backward integration reached start without intersecting "
-                        "forward trajectory - trajectory is infeasible (would require non-zero initial velocity)"};
-                }
-
                 // `Elaboration 1`: The naive Euler step uses s_ddot_min evaluated at current_point, but on curved
                 // segments the acceleration field varies with position and velocity. Lock next_point.s from the naive
                 // step and bisect on s_dot to find a velocity such that the acceleration connecting (next_point.s,
@@ -2114,6 +2106,16 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                         break;
                     }
                     --forward_window;
+                }
+
+                // It should not be possible to integrate backwards to the beginning of time without
+                // intersecting the forward trajectory along the way. We only conclude that once the search
+                // above has had its look. On a path only a few steps long, the step that crosses the forward
+                // trajectory is the same step that reaches the start, where quantization snaps it to s = 0.
+                if ((intersection == traj.integration_points_.end()) && (next_point.s <= arc_length{0.0})) {
+                    throw std::runtime_error{
+                        "TOTG algorithm error: backward integration reached start without intersecting "
+                        "forward trajectory - trajectory is infeasible (would require non-zero initial velocity)"};
                 }
 
                 if (intersection != traj.integration_points_.end()) {

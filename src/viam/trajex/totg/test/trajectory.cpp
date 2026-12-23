@@ -125,6 +125,30 @@ BOOST_AUTO_TEST_CASE(validates_epsilon_positive) {
     }
 }
 
+// A rest-to-rest move only a few integration steps long. The backward pass from the end crosses the forward
+// trajectory on the same step that carries it to the start of the path, where it is snapped to s = 0. Backward
+// integration used to reject any step reaching the start before looking for the crossing, so it reported
+// that it had reached the start without intersecting.
+BOOST_AUTO_TEST_CASE(RSDK_15031_backward_integration_intersects_on_the_step_that_reaches_the_start) {
+    const xmatrix<> waypoints = {{0.0}, {1e-5}};
+    const trajectory::options options{.max_velocity = xvector<>{1.0}, .max_acceleration = xvector<>{1.0}};
+
+    BOOST_CHECK_NO_THROW(static_cast<void>(trajectory::create(path::create(waypoints), options)));
+}
+
+// A rest-to-rest move shorter than two integration steps. The first backward step, from the end at rest, crosses
+// the first forward step, from the start at rest, so the splice must bridge two points that both have zero
+// velocity. A single constant acceleration step cannot do that, and the splice throws on the near-zero average
+// velocity.
+//
+// TODO(RSDK-15072): Enable once the splice can bridge through a computed point.
+BOOST_AUTO_TEST_CASE(RSDK_15072_splice_bridges_two_points_at_rest, *boost::unit_test::disabled()) {
+    const xmatrix<> waypoints = {{0.0}, {4e-6}};
+    const trajectory::options options{.max_velocity = xvector<>{10.0}, .max_acceleration = xvector<>{10.0}};
+
+    BOOST_CHECK_NO_THROW(static_cast<void>(trajectory::create(path::create(waypoints), options)));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(trajectory_tests)
