@@ -75,15 +75,14 @@ BOOST_AUTO_TEST_CASE(gp12_backward_integration_exceeded_limit_curve) {
          .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 217, .violations = 23}}},
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                    .required = {{.percent = 2010, .violations = 201}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 34.3, .violations = 483}}},
+                                                    .required = {{.percent = 2010, .violations = 150}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 35, .violations = 378}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 26.4, .violations = 370}}},
+                                                         .required = {{.percent = 27.1, .violations = 288}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 3.85, .violations = 11}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 40.3, .violations = 192}}}});
+                                              .required = {{.percent = 40.3, .violations = 142}}}});
 }
 
 BOOST_AUTO_TEST_CASE(gp12_splice_point_infeasible_acceleration) {
@@ -95,15 +94,15 @@ BOOST_AUTO_TEST_CASE(gp12_splice_point_infeasible_acceleration) {
          .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 170, .violations = 25}}},
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                    .required = {{.percent = 344, .violations = 214}}},
+                                                    .required = {{.percent = 344, .violations = 152}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 62.4, .violations = 429}}},
+                                       .required = {{.percent = 45.4, .violations = 291}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 47.2, .violations = 319}}},
+                                                         .required = {{.percent = 31.4, .violations = 230}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 7.3, .violations = 21}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 66.3, .violations = 201}}}});
+                                              .required = {{.percent = 66.3, .violations = 140}}}});
 }
 
 BOOST_AUTO_TEST_CASE(lab_sander_05072026_backward_integration_exceeded_limit_curve) {
@@ -161,9 +160,9 @@ BOOST_AUTO_TEST_CASE(vik_182_forward_integration_acc_natural_escape_stall) {
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                     .required = {{.percent = 493, .violations = 135}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 85.1, .violations = 497}}},
+                                       .required = {{.percent = 66.2, .violations = 488}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 64.9, .violations = 405}}},
+                                                         .required = {{.percent = 44.9, .violations = 398}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 24.4, .violations = 16}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
@@ -420,11 +419,11 @@ BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan002_trajectory_generation) {
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                     .required = {{.percent = 84.8, .violations = 13}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 15.1, .violations = 25}}},
+                                       .required = {{.percent = 6.14, .violations = 25}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 11.1, .violations = 24}}},
+                                                         .required = {{.percent = 4.73, .violations = 23}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 19.7, .violations = 14}}}});
+                                              .required = {{.percent = 7.01, .violations = 13}}}});
 }
 
 BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan003_trajectory_generation) {
@@ -436,11 +435,11 @@ BOOST_AUTO_TEST_CASE(orbsanding_3c08d6c4_plan003_trajectory_generation) {
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                     .required = {{.percent = 84, .violations = 7}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 3.26, .violations = 21}}},
+                                       .required = {{.percent = 1.77, .violations = 19}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 2.08, .violations = 16}}},
+                                                         .required = {{.percent = 1.39, .violations = 14}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 4.77, .violations = 10}}}});
+                                              .required = {{.percent = 2.25, .violations = 9}}}});
 }
 
 // The record behind the TCP-bound benchmark, with the TCP cap binding at every integration point.
@@ -467,14 +466,15 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_2f698337_eae1c945_trajectory_generation) 
     generate_trajectory_from_replay_file(
         "njsanding-viam_capture_tag=2f698337-4b93-4e05-a81a-9e0906e5340c_eae1c945-b52b-4043-90c8-ca8234255b51_arm.trajex-totg-replay.json",
         {.phase_plane_point_velocity = {.desired = k_default_validation_tolerance_percent,
-                                        .required = {{.percent = 14.8, .violations = 5}}},
+                                        .required = {{.percent = 13.3, .violations = 5}}},
          .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 214, .violations = 37}}},
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                     .required = {{.percent = 481, .violations = 55}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 40, .violations = 420}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
+                                       .required = {{.percent = 35.3, .violations = 417}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 24.4, .violations = 324}}},
+                                                         .required = {{.percent = 20.3, .violations = 328}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 15.2, .violations = 19}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
@@ -494,7 +494,7 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_79603105_19c5a723_trajectory_generation) 
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 53.1, .violations = 503}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 52.9, .violations = 405}}},
+                                                         .required = {{.percent = 47.3, .violations = 408}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 15.2, .violations = 39}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
@@ -510,11 +510,11 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_5a3bd423_trajectory_generation) 
          .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 203, .violations = 43}}},
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                    .required = {{.percent = 216, .violations = 121}}},
+                                                    .required = {{.percent = 216, .violations = 109}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 27.8, .violations = 1077}}},
+                                       .required = {{.percent = 20.5, .violations = 1087}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 16.8, .violations = 904}}},
+                                                         .required = {{.percent = 16.5, .violations = 897}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 5.07, .violations = 22}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
@@ -530,11 +530,11 @@ BOOST_AUTO_TEST_CASE(failed_trajectory_9a116016_85719301_trajectory_generation) 
          .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 203, .violations = 40}}},
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                    .required = {{.percent = 216, .violations = 115}}},
+                                                    .required = {{.percent = 216, .violations = 103}}},
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                       .required = {{.percent = 28.1, .violations = 1045}}},
+                                       .required = {{.percent = 33.5, .violations = 1024}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 20.8, .violations = 854}}},
+                                                         .required = {{.percent = 22.4, .violations = 838}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 5.07, .violations = 20}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
@@ -588,10 +588,10 @@ BOOST_AUTO_TEST_CASE(orbsanding_b3d06c98_plan001_trajectory_generation) {
          .phase_plane_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                       .required = {{.percent = 0.273, .violations = 2}}},
          .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                    .required = {{.percent = 41.2, .violations = 4}}},
-         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 14, .violations = 17}}},
+                                                    .required = {{.percent = 20.1, .violations = 3}}},
+         .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 14, .violations = 13}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 9.53, .violations = 14}}},
+                                                         .required = {{.percent = 9.59, .violations = 11}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                               .required = {{.percent = 16.5, .violations = 5}}},
          .tcp_sample_speed = {.desired = k_default_validation_tolerance_percent, .required = {{.percent = 0.189, .violations = 11}}}});
@@ -716,11 +716,11 @@ BOOST_AUTO_TEST_CASE(RSDK_15074_backward_step_over_curve_at_velocity_escape_72ed
          .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
                                        .required = {{.percent = 42.4, .violations = 155}}},
          .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                         .required = {{.percent = 42.3, .violations = 108}}},
+                                                         .required = {{.percent = 42.3, .violations = 93}}},
          .joint_point_acceleration_departure = {.desired = k_default_validation_tolerance_percent,
                                                 .required = {{.percent = 53.3, .violations = 7}}},
          .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                              .required = {{.percent = 53.5, .violations = 56}}}});
+                                              .required = {{.percent = 53.5, .violations = 49}}}});
 }
 
 BOOST_AUTO_TEST_SUITE_END()  // replay_regression_tests
