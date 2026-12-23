@@ -1579,17 +1579,25 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                             return required_s_ddot_at(s_dot) - std::min(free_departure->s_ddot_max, arrival_bounds_at(s_dot).s_ddot_max);
                         };
 
-                        // The naive landing bounds the root from above. From below, no valid step can land slower
-                        // than the one at the departure's minimum, or at rest if that step would stop short. If even
+                        // The landing speed at constant acceleration `s_ddot`, or rest if that step would stop short.
+                        const auto landing_s_dot_at = [&](arc_acceleration s_ddot) {
+                            const auto departure_s_dot = static_cast<double>(current_point.s_dot);
+                            const auto s_dot_squared =
+                                (departure_s_dot * departure_s_dot) + (2.0 * static_cast<double>(s_ddot) * static_cast<double>(delta_s));
+                            return arc_velocity{std::sqrt(std::max(0.0, s_dot_squared))};
+                        };
+
+                        // The naive landing bounds the root from above. From below, the landing at the naive landing's
+                        // ceiling usually bounds it closely, because the ceiling moves little over the correction. If
+                        // it does not, no valid step lands slower than the one at the departure's minimum, and if even
                         // that landing is over the ceiling, nothing is valid at both ends.
-                        const auto departure_s_dot = static_cast<double>(current_point.s_dot);
-                        const auto s_dot_squared_at_minimum =
-                            (departure_s_dot * departure_s_dot) +
-                            (2.0 * static_cast<double>(free_departure->s_ddot_min) * static_cast<double>(delta_s));
-                        auto s_dot_low = arc_velocity{std::sqrt(std::max(0.0, s_dot_squared_at_minimum))};
+                        auto s_dot_low = landing_s_dot_at(naive_arrival.s_ddot_max);
                         auto s_dot_high = next_point.s_dot;
                         if (eval_residual(s_dot_low) > arc_acceleration{0.0}) {
-                            return std::nullopt;
+                            s_dot_low = landing_s_dot_at(free_departure->s_ddot_min);
+                            if (eval_residual(s_dot_low) > arc_acceleration{0.0}) {
+                                return std::nullopt;
+                            }
                         }
 
                         // Bisect until the midpoint residual is within epsilon of zero or the bracket pinches sub-ULP,
