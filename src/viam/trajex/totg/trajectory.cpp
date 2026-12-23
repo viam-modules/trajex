@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <iomanip>
@@ -314,6 +316,106 @@ template <cursor_like C>
 
     return {s_ddot_min, s_ddot_max};
 }
+
+// The path accelerations valid at both ends of a step taken at constant acceleration from (s_P, s_dot_P)
+// to the fixed position s_P + delta_s, within one segment. The velocity at the far end follows from the
+// acceleration, s_dot_Q^2 = s_dot_P^2 + 2 * s_ddot * delta_s, so with the far end's geometry fixed each
+// joint's bound there is linear in s_ddot, and the intersection over both ends is a single interval. Joints
+// are skipped where their |q'| is below epsilon, as in compute_acceleration_bounds_unchecked. Returns
+// nothing when no acceleration is valid at both ends.
+std::optional<trajectory::acceleration_bounds> compute_step_acceleration_interval(const xvector<>& q_prime_p,
+                                                                                  const xvector<>& q_double_prime_p,
+                                                                                  arc_velocity s_dot_p,
+                                                                                  const xvector<>& q_prime_q,
+                                                                                  const xvector<>& q_double_prime_q,
+                                                                                  arc_length delta_s,
+                                                                                  const xvector<>& q_ddot_max,
+                                                                                  class epsilon epsilon) {
+    const auto at_p = compute_acceleration_bounds_unchecked(q_prime_p, q_double_prime_p, s_dot_p, q_ddot_max, epsilon);
+    double low = static_cast<double>(at_p.s_ddot_min);
+    double high = static_cast<double>(at_p.s_ddot_max);
+
+    const double v2 = static_cast<double>(s_dot_p) * static_cast<double>(s_dot_p);
+    const double ds = static_cast<double>(delta_s);
+
+    // The far end must be reached: s_dot_Q^2 >= 0.
+    if (ds > 0.0) {
+        low = std::max(low, -v2 / (2.0 * ds));
+    } else if (ds < 0.0) {
+        high = std::min(high, v2 / (-2.0 * ds));
+    }
+
+    // At the far end, joint i requires L0 <= s_ddot * k <= U0, with k = 1 + 2 ds q''/q' carrying the
+    // dependence of the centripetal term on s_ddot through s_dot_Q^2.
+    for (size_t i = 0; i < q_prime_q.size(); ++i) {
+        const double qp = q_prime_q(i);
+        if (std::abs(qp) < epsilon) {
+            continue;
+        }
+        const double qpp = q_double_prime_q(i);
+        const double k = 1.0 + (2.0 * ds * qpp / qp);
+        const double upper0 = (q_ddot_max(i) / std::abs(qp)) - (qpp * v2 / qp);
+        const double lower0 = (-q_ddot_max(i) / std::abs(qp)) - (qpp * v2 / qp);
+        if (k > 0.0) {
+            low = std::max(low, lower0 / k);
+            high = std::min(high, upper0 / k);
+        } else if (k < 0.0) {
+            low = std::max(low, upper0 / k);
+            high = std::min(high, lower0 / k);
+        } else if (lower0 > 0.0 || upper0 < 0.0) {
+            return std::nullopt;
+        }
+    }
+
+    if (low > high) {
+        return std::nullopt;
+    }
+    return trajectory::acceleration_bounds{arc_acceleration{low}, arc_acceleration{high}};
+}
+
+// The velocity reached at the far end of a step at constant path acceleration over delta_s.
+arc_velocity velocity_after_step(arc_velocity s_dot_p, arc_acceleration s_ddot, arc_length delta_s) {
+    const double v2 =
+        static_cast<double>(s_dot_p) * static_cast<double>(s_dot_p) + 2.0 * static_cast<double>(s_ddot) * static_cast<double>(delta_s);
+    return arc_velocity{std::sqrt(std::max(0.0, v2))};
+}
+
+// XXEXPERIMENT begin: TRAJEX_AFFINE=1 uses the interval in both passes. TRAJEX_STEP_STATS names a file the
+// backward agreement counts are appended to at exit.
+struct xx_affine_stats {
+    const char* affine_mode = std::getenv("TRAJEX_AFFINE");
+    bool affine_forward = affine_mode && std::string{affine_mode}.find('f') != std::string::npos;
+    bool affine_backward = affine_mode && std::string{affine_mode}.find('b') != std::string::npos;
+    std::size_t backward = 0, both_feasible = 0, agree = 0, only_solve = 0, only_interval = 0, neither = 0;
+    double max_rel_diff = 0.0;
+    std::size_t forward = 0, forward_lowered = 0, forward_empty = 0;
+    ~xx_affine_stats() {
+        const char* path = std::getenv("TRAJEX_STEP_STATS");
+        std::FILE* f = path ? std::fopen(path, "a") : nullptr;
+        if (!f) {
+            return;
+        }
+        std::fprintf(f,
+                     "backward=%zu both_feasible=%zu agree=%zu only_solve=%zu only_interval=%zu neither=%zu max_rel_diff=%g "
+                     "forward=%zu forward_lowered=%zu forward_empty=%zu\n",
+                     backward,
+                     both_feasible,
+                     agree,
+                     only_solve,
+                     only_interval,
+                     neither,
+                     max_rel_diff,
+                     forward,
+                     forward_lowered,
+                     forward_empty);
+        std::fclose(f);
+    }
+};
+xx_affine_stats& xx_affine() {
+    static xx_affine_stats s;
+    return s;
+}
+// XXEXPERIMENT end
 
 // Computes the feasible range of path acceleration (s_ddot) given current path velocity (s_dot)
 // and joint acceleration limits. Throws if the bounds are infeasible (above the limit curve).
@@ -1546,33 +1648,53 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                 // the arrival's upper bound, provided that is still within the departure bounds, and keep the retry
                 // only if it is within the bounds where it lands. Otherwise keep the one-sided step. A landing above
                 // the arrival side's curve has inverted bounds; that is a limit hit, which bisection handles.
-                if (free_departure) {
-                    const auto& eps = traj.options_.epsilon;
-                    const auto arrival_bounds_at = [&](const phase_point& p) {
-                        return compute_acceleration_bounds_unchecked(
-                            current_segment.tangent(p.s), current_segment.curvature(p.s), p.s_dot, traj.options_.max_acceleration, eps);
-                    };
-                    const auto within = [&](arc_acceleration a, const trajectory::acceleration_bounds& b) {
-                        return eps.wrap(b.s_ddot_min) <= eps.wrap(a) && eps.wrap(a) <= eps.wrap(b.s_ddot_max);
-                    };
-                    const auto upright = [](const trajectory::acceleration_bounds& b) { return b.s_ddot_min <= b.s_ddot_max; };
+                // XXEXPERIMENT begin: with TRAJEX_AFFINE, the interval at the locked landing replaces the retry.
+                if (free_departure && xx_affine().affine_forward) {
+                    auto& xa = xx_affine();
+                    ++xa.forward;
+                    const auto interval = compute_step_acceleration_interval(current_segment.tangent(current_point.s),
+                                                                             current_segment.curvature(current_point.s),
+                                                                             current_point.s_dot,
+                                                                             current_segment.tangent(next_point.s),
+                                                                             current_segment.curvature(next_point.s),
+                                                                             next_point.s - current_point.s,
+                                                                             traj.options_.max_acceleration,
+                                                                             traj.options_.epsilon);
+                    if (!interval) {
+                        ++xa.forward_empty;
+                    } else if (interval->s_ddot_max < s_ddot_desired) {
+                        ++xa.forward_lowered;
+                        next_point.s_dot = velocity_after_step(current_point.s_dot, interval->s_ddot_max, next_point.s - current_point.s);
+                    }
+                } else
+                    // XXEXPERIMENT end
+                    if (free_departure) {
+                        const auto& eps = traj.options_.epsilon;
+                        const auto arrival_bounds_at = [&](const phase_point& p) {
+                            return compute_acceleration_bounds_unchecked(
+                                current_segment.tangent(p.s), current_segment.curvature(p.s), p.s_dot, traj.options_.max_acceleration, eps);
+                        };
+                        const auto within = [&](arc_acceleration a, const trajectory::acceleration_bounds& b) {
+                            return eps.wrap(b.s_ddot_min) <= eps.wrap(a) && eps.wrap(a) <= eps.wrap(b.s_ddot_max);
+                        };
+                        const auto upright = [](const trajectory::acceleration_bounds& b) { return b.s_ddot_min <= b.s_ddot_max; };
 
-                    // A retry can only help when the arrival's upper bound is what excludes the chosen acceleration,
-                    // and lowering the acceleration to it stays within the departure bounds.
-                    const auto arrival = arrival_bounds_at(next_point);
-                    if (upright(arrival) && !within(s_ddot_desired, arrival) && arrival.s_ddot_max >= free_departure->s_ddot_min &&
-                        arrival.s_ddot_max <= s_ddot_desired) {
-                        const auto corrected_accel = arrival.s_ddot_max;
-                        auto corrected = euler_step(current_point, corrected_accel, traj.options_.delta, eps);
-                        if (double_epsilon.wrap(corrected.s) >= double_epsilon.wrap(current_segment.end())) {
-                            corrected = point_on_step(current_point, corrected, current_segment.end());
-                        }
-                        const auto corrected_arrival = arrival_bounds_at(corrected);
-                        if (corrected.s > current_point.s && upright(corrected_arrival) && within(corrected_accel, corrected_arrival)) {
-                            next_point = corrected;
+                        // A retry can only help when the arrival's upper bound is what excludes the chosen acceleration,
+                        // and lowering the acceleration to it stays within the departure bounds.
+                        const auto arrival = arrival_bounds_at(next_point);
+                        if (upright(arrival) && !within(s_ddot_desired, arrival) && arrival.s_ddot_max >= free_departure->s_ddot_min &&
+                            arrival.s_ddot_max <= s_ddot_desired) {
+                            const auto corrected_accel = arrival.s_ddot_max;
+                            auto corrected = euler_step(current_point, corrected_accel, traj.options_.delta, eps);
+                            if (double_epsilon.wrap(corrected.s) >= double_epsilon.wrap(current_segment.end())) {
+                                corrected = point_on_step(current_point, corrected, current_segment.end());
+                            }
+                            const auto corrected_arrival = arrival_bounds_at(corrected);
+                            if (corrected.s > current_point.s && upright(corrected_arrival) && within(corrected_accel, corrected_arrival)) {
+                                next_point = corrected;
+                            }
                         }
                     }
-                }
 
                 // Advance the path cursor to the arc length we just computed above. Note that this intentionally
                 // moves us to the next segment if we are on a boundary. We want to evaluate limits against the constraints
@@ -2125,6 +2247,42 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                             two_sided_s_dot = candidate;
                         }
                     }
+                    // XXEXPERIMENT begin: the interval's answer for the same step, compared with the solve's.
+                    {
+                        auto& xa = xx_affine();
+                        ++xa.backward;
+                        const auto interval = compute_step_acceleration_interval(into_segment.tangent(current_point.s),
+                                                                                 into_segment.curvature(current_point.s),
+                                                                                 current_point.s_dot,
+                                                                                 q_prime,
+                                                                                 q_double_prime,
+                                                                                 next_point.s - current_point.s,
+                                                                                 traj.options_.max_acceleration,
+                                                                                 traj.options_.epsilon);
+                        std::optional<arc_velocity> interval_s_dot;
+                        if (interval) {
+                            interval_s_dot = velocity_after_step(current_point.s_dot, interval->s_ddot_min, next_point.s - current_point.s);
+                        }
+                        if (two_sided_s_dot && interval_s_dot) {
+                            ++xa.both_feasible;
+                            const double rel = std::abs(static_cast<double>(*two_sided_s_dot - *interval_s_dot)) /
+                                               std::max(1e-12, static_cast<double>(*two_sided_s_dot));
+                            xa.max_rel_diff = std::max(xa.max_rel_diff, rel);
+                            if (rel <= 1e-9) {
+                                ++xa.agree;
+                            }
+                        } else if (two_sided_s_dot) {
+                            ++xa.only_solve;
+                        } else if (interval_s_dot) {
+                            ++xa.only_interval;
+                        } else {
+                            ++xa.neither;
+                        }
+                        if (xa.affine_backward) {
+                            two_sided_s_dot = interval_s_dot;
+                        }
+                    }
+                    // XXEXPERIMENT end
                     next_point.s_dot = two_sided_s_dot ? *two_sided_s_dot : solve(std::nullopt);
                 }
 
