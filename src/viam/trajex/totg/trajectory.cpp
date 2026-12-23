@@ -4,8 +4,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <iomanip>
@@ -316,106 +314,6 @@ template <cursor_like C>
 
     return {s_ddot_min, s_ddot_max};
 }
-
-// The path accelerations valid at both ends of a step taken at constant acceleration from (s_P, s_dot_P)
-// to the fixed position s_P + delta_s, within one segment. The velocity at the far end follows from the
-// acceleration, s_dot_Q^2 = s_dot_P^2 + 2 * s_ddot * delta_s, so with the far end's geometry fixed each
-// joint's bound there is linear in s_ddot, and the intersection over both ends is a single interval. Joints
-// are skipped where their |q'| is below epsilon, as in compute_acceleration_bounds_unchecked. Returns
-// nothing when no acceleration is valid at both ends.
-std::optional<trajectory::acceleration_bounds> compute_step_acceleration_interval(const xvector<>& q_prime_p,
-                                                                                  const xvector<>& q_double_prime_p,
-                                                                                  arc_velocity s_dot_p,
-                                                                                  const xvector<>& q_prime_q,
-                                                                                  const xvector<>& q_double_prime_q,
-                                                                                  arc_length delta_s,
-                                                                                  const xvector<>& q_ddot_max,
-                                                                                  class epsilon epsilon) {
-    const auto at_p = compute_acceleration_bounds_unchecked(q_prime_p, q_double_prime_p, s_dot_p, q_ddot_max, epsilon);
-    double low = static_cast<double>(at_p.s_ddot_min);
-    double high = static_cast<double>(at_p.s_ddot_max);
-
-    const double v2 = static_cast<double>(s_dot_p) * static_cast<double>(s_dot_p);
-    const double ds = static_cast<double>(delta_s);
-
-    // The far end must be reached: s_dot_Q^2 >= 0.
-    if (ds > 0.0) {
-        low = std::max(low, -v2 / (2.0 * ds));
-    } else if (ds < 0.0) {
-        high = std::min(high, v2 / (-2.0 * ds));
-    }
-
-    // At the far end, joint i requires L0 <= s_ddot * k <= U0, with k = 1 + 2 ds q''/q' carrying the
-    // dependence of the centripetal term on s_ddot through s_dot_Q^2.
-    for (size_t i = 0; i < q_prime_q.size(); ++i) {
-        const double qp = q_prime_q(i);
-        if (std::abs(qp) < epsilon) {
-            continue;
-        }
-        const double qpp = q_double_prime_q(i);
-        const double k = 1.0 + (2.0 * ds * qpp / qp);
-        const double upper0 = (q_ddot_max(i) / std::abs(qp)) - (qpp * v2 / qp);
-        const double lower0 = (-q_ddot_max(i) / std::abs(qp)) - (qpp * v2 / qp);
-        if (k > 0.0) {
-            low = std::max(low, lower0 / k);
-            high = std::min(high, upper0 / k);
-        } else if (k < 0.0) {
-            low = std::max(low, upper0 / k);
-            high = std::min(high, lower0 / k);
-        } else if (lower0 > 0.0 || upper0 < 0.0) {
-            return std::nullopt;
-        }
-    }
-
-    if (low > high) {
-        return std::nullopt;
-    }
-    return trajectory::acceleration_bounds{arc_acceleration{low}, arc_acceleration{high}};
-}
-
-// The velocity reached at the far end of a step at constant path acceleration over delta_s.
-arc_velocity velocity_after_step(arc_velocity s_dot_p, arc_acceleration s_ddot, arc_length delta_s) {
-    const double v2 =
-        static_cast<double>(s_dot_p) * static_cast<double>(s_dot_p) + 2.0 * static_cast<double>(s_ddot) * static_cast<double>(delta_s);
-    return arc_velocity{std::sqrt(std::max(0.0, v2))};
-}
-
-// XXEXPERIMENT begin: TRAJEX_AFFINE=1 uses the interval in both passes. TRAJEX_STEP_STATS names a file the
-// backward agreement counts are appended to at exit.
-struct xx_affine_stats {
-    const char* affine_mode = std::getenv("TRAJEX_AFFINE");
-    bool affine_forward = affine_mode && std::string{affine_mode}.find('f') != std::string::npos;
-    bool affine_backward = affine_mode && std::string{affine_mode}.find('b') != std::string::npos;
-    std::size_t backward = 0, both_feasible = 0, agree = 0, only_solve = 0, only_interval = 0, neither = 0;
-    double max_rel_diff = 0.0;
-    std::size_t forward = 0, forward_lowered = 0, forward_empty = 0;
-    ~xx_affine_stats() {
-        const char* path = std::getenv("TRAJEX_STEP_STATS");
-        std::FILE* f = path ? std::fopen(path, "a") : nullptr;
-        if (!f) {
-            return;
-        }
-        std::fprintf(f,
-                     "backward=%zu both_feasible=%zu agree=%zu only_solve=%zu only_interval=%zu neither=%zu max_rel_diff=%g "
-                     "forward=%zu forward_lowered=%zu forward_empty=%zu\n",
-                     backward,
-                     both_feasible,
-                     agree,
-                     only_solve,
-                     only_interval,
-                     neither,
-                     max_rel_diff,
-                     forward,
-                     forward_lowered,
-                     forward_empty);
-        std::fclose(f);
-    }
-};
-xx_affine_stats& xx_affine() {
-    static xx_affine_stats s;
-    return s;
-}
-// XXEXPERIMENT end
 
 // Computes the feasible range of path acceleration (s_ddot) given current path velocity (s_dot)
 // and joint acceleration limits. Throws if the bounds are infeasible (above the limit curve).
@@ -1643,58 +1541,89 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                     next_point = point_on_step(current_point, next_point, segment.end());
                 }
 
-                // Two-sided forward step. The step runs on current_segment, so the arrival bounds are that
-                // segment's at the landing, even on its end. If the acceleration is outside them, retry once with
-                // the arrival's upper bound, provided that is still within the departure bounds, and keep the retry
-                // only if it is within the bounds where it lands. Otherwise keep the one-sided step. A landing above
-                // the arrival side's curve has inverted bounds; that is a limit hit, which bisection handles.
-                // XXEXPERIMENT begin: with TRAJEX_AFFINE, the interval at the locked landing replaces the retry.
-                if (free_departure && xx_affine().affine_forward) {
-                    auto& xa = xx_affine();
-                    ++xa.forward;
-                    const auto interval = compute_step_acceleration_interval(current_segment.tangent(current_point.s),
-                                                                             current_segment.curvature(current_point.s),
-                                                                             current_point.s_dot,
-                                                                             current_segment.tangent(next_point.s),
-                                                                             current_segment.curvature(next_point.s),
-                                                                             next_point.s - current_point.s,
-                                                                             traj.options_.max_acceleration,
-                                                                             traj.options_.epsilon);
-                    if (!interval) {
-                        ++xa.forward_empty;
-                    } else if (interval->s_ddot_max < s_ddot_desired) {
-                        ++xa.forward_lowered;
-                        next_point.s_dot = velocity_after_step(current_point.s_dot, interval->s_ddot_max, next_point.s - current_point.s);
-                    }
-                } else
-                    // XXEXPERIMENT end
-                    if (free_departure) {
+                // Two-sided forward step. A free step takes the departure's maximum acceleration, but the bounds
+                // move along the step, and at the landing that acceleration can be over the ceiling. If it is, hold
+                // the landing's position and solve for the largest acceleration valid at both ends, bisecting on the
+                // landing's speed as backward integration does. The step runs on current_segment, so its bounds at
+                // the landing are that segment's, even on its end. A landing above the acceleration curve is a limit
+                // hit, and a step with no acceleration valid at both ends has nothing better to offer. Either way we
+                // keep the step as it is and leave the rest to breach handling.
+                if (free_departure) {
+                    const auto two_sided_s_dot = [&]() -> std::optional<arc_velocity> {
                         const auto& eps = traj.options_.epsilon;
-                        const auto arrival_bounds_at = [&](const phase_point& p) {
+                        const auto delta_s = next_point.s - current_point.s;
+                        const auto q_prime = current_segment.tangent(next_point.s);
+                        const auto q_double_prime = current_segment.curvature(next_point.s);
+                        const auto arrival_bounds_at = [&](arc_velocity s_dot) {
                             return compute_acceleration_bounds_unchecked(
-                                current_segment.tangent(p.s), current_segment.curvature(p.s), p.s_dot, traj.options_.max_acceleration, eps);
+                                q_prime, q_double_prime, s_dot, traj.options_.max_acceleration, eps);
                         };
-                        const auto within = [&](arc_acceleration a, const trajectory::acceleration_bounds& b) {
-                            return eps.wrap(b.s_ddot_min) <= eps.wrap(a) && eps.wrap(a) <= eps.wrap(b.s_ddot_max);
-                        };
-                        const auto upright = [](const trajectory::acceleration_bounds& b) { return b.s_ddot_min <= b.s_ddot_max; };
 
-                        // A retry can only help when the arrival's upper bound is what excludes the chosen acceleration,
-                        // and lowering the acceleration to it stays within the departure bounds.
-                        const auto arrival = arrival_bounds_at(next_point);
-                        if (upright(arrival) && !within(s_ddot_desired, arrival) && arrival.s_ddot_max >= free_departure->s_ddot_min &&
-                            arrival.s_ddot_max <= s_ddot_desired) {
-                            const auto corrected_accel = arrival.s_ddot_max;
-                            auto corrected = euler_step(current_point, corrected_accel, traj.options_.delta, eps);
-                            if (double_epsilon.wrap(corrected.s) >= double_epsilon.wrap(current_segment.end())) {
-                                corrected = point_on_step(current_point, corrected, current_segment.end());
+                        const auto naive_arrival = arrival_bounds_at(next_point.s_dot);
+                        if (naive_arrival.s_ddot_min > naive_arrival.s_ddot_max) {
+                            return std::nullopt;
+                        }
+                        if (eps.wrap(s_ddot_desired) <= eps.wrap(naive_arrival.s_ddot_max)) {
+                            return std::nullopt;
+                        }
+
+                        // The acceleration that carries us from current_point to the landing at `s_dot`. Positive
+                        // residuals are landings that need more acceleration than one end or the other allows.
+                        const auto required_s_ddot_at = [&](arc_velocity s_dot) {
+                            const auto delta_s_dot = s_dot - current_point.s_dot;
+                            const auto s_dot_average = midpoint(current_point.s_dot, s_dot);
+                            const auto dt = delta_s / s_dot_average;
+                            return delta_s_dot / dt;
+                        };
+                        const auto eval_residual = [&](arc_velocity s_dot) {
+                            return required_s_ddot_at(s_dot) - std::min(free_departure->s_ddot_max, arrival_bounds_at(s_dot).s_ddot_max);
+                        };
+
+                        // The naive landing bounds the root from above. From below, no valid step can land slower
+                        // than the one at the departure's minimum, or at rest if that step would stop short. If even
+                        // that landing is over the ceiling, nothing is valid at both ends.
+                        const auto departure_s_dot = static_cast<double>(current_point.s_dot);
+                        const auto s_dot_squared_at_minimum =
+                            (departure_s_dot * departure_s_dot) +
+                            (2.0 * static_cast<double>(free_departure->s_ddot_min) * static_cast<double>(delta_s));
+                        auto s_dot_low = arc_velocity{std::sqrt(std::max(0.0, s_dot_squared_at_minimum))};
+                        auto s_dot_high = next_point.s_dot;
+                        if (eval_residual(s_dot_low) > arc_acceleration{0.0}) {
+                            return std::nullopt;
+                        }
+
+                        // Bisect until the midpoint residual is within epsilon of zero or the bracket pinches sub-ULP,
+                        // as the backward solve does. The low end is never over the ceiling.
+                        while (true) {
+                            const auto s_dot_mid = midpoint(s_dot_low, s_dot_high);
+                            if (s_dot_mid == s_dot_low || s_dot_mid == s_dot_high) {
+                                break;
                             }
-                            const auto corrected_arrival = arrival_bounds_at(corrected);
-                            if (corrected.s > current_point.s && upright(corrected_arrival) && within(corrected_accel, corrected_arrival)) {
-                                next_point = corrected;
+                            const auto residual_mid = eval_residual(s_dot_mid);
+                            if (eps.wrap(residual_mid) == eps.wrap(arc_acceleration{0.0})) {
+                                s_dot_low = s_dot_mid;
+                                break;
+                            }
+                            if (residual_mid > arc_acceleration{0.0}) {
+                                s_dot_high = s_dot_mid;
+                            } else {
+                                s_dot_low = s_dot_mid;
                             }
                         }
+
+                        // The solve held the acceleration under both ceilings. It is valid if it is over both floors too.
+                        const auto s_ddot = required_s_ddot_at(s_dot_low);
+                        if (eps.wrap(s_ddot) < eps.wrap(free_departure->s_ddot_min) ||
+                            eps.wrap(s_ddot) < eps.wrap(arrival_bounds_at(s_dot_low).s_ddot_min)) {
+                            return std::nullopt;
+                        }
+                        return s_dot_low;
+                    }();
+
+                    if (two_sided_s_dot) {
+                        next_point.s_dot = *two_sided_s_dot;
                     }
+                }
 
                 // Advance the path cursor to the arc length we just computed above. Note that this intentionally
                 // moves us to the next segment if we are on a boundary. We want to evaluate limits against the constraints
@@ -2042,8 +1971,10 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                  .s_dot = where.point.s_dot,
                  .s_ddot = where.forward_accel.value_or(arc_acceleration{std::numeric_limits<double>::quiet_NaN()})});
 
-            // A backward step that lands above a limit curve is retried from the same point at half the step. A switching point's backward
-            // trajectory should never meet the curve, so a hit is a step too coarse for the geometry, until the step stops moving.
+            // A backward step that has no acceleration valid at both ends, or that lands above a limit curve, is
+            // retried from the same point at half the step. A switching point's backward trajectory always has a
+            // valid step and never meets the curve, so either failure is a step too coarse for the geometry, until
+            // the step stops moving.
             std::optional<trajectory::seconds> retry_dt;
 
             while (true) {
@@ -2231,7 +2162,7 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
 
                     // Two-sided backward step. Solve with the arrival end's lower bound, and keep the result only
                     // if its acceleration is also within both ends' upper bounds. An arrival end above its own
-                    // curve has inverted bounds and contributes nothing. Otherwise, the one-sided solve.
+                    // curve has inverted bounds, and no step from it is valid at both ends.
                     std::optional<arc_velocity> two_sided_s_dot;
                     const auto arrival = compute_acceleration_bounds_unchecked(into_segment.tangent(current_point.s),
                                                                                into_segment.curvature(current_point.s),
@@ -2247,43 +2178,23 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                             two_sided_s_dot = candidate;
                         }
                     }
-                    // XXEXPERIMENT begin: the interval's answer for the same step, compared with the solve's.
-                    {
-                        auto& xa = xx_affine();
-                        ++xa.backward;
-                        const auto interval = compute_step_acceleration_interval(into_segment.tangent(current_point.s),
-                                                                                 into_segment.curvature(current_point.s),
-                                                                                 current_point.s_dot,
-                                                                                 q_prime,
-                                                                                 q_double_prime,
-                                                                                 next_point.s - current_point.s,
-                                                                                 traj.options_.max_acceleration,
-                                                                                 traj.options_.epsilon);
-                        std::optional<arc_velocity> interval_s_dot;
-                        if (interval) {
-                            interval_s_dot = velocity_after_step(current_point.s_dot, interval->s_ddot_min, next_point.s - current_point.s);
-                        }
-                        if (two_sided_s_dot && interval_s_dot) {
-                            ++xa.both_feasible;
-                            const double rel = std::abs(static_cast<double>(*two_sided_s_dot - *interval_s_dot)) /
-                                               std::max(1e-12, static_cast<double>(*two_sided_s_dot));
-                            xa.max_rel_diff = std::max(xa.max_rel_diff, rel);
-                            if (rel <= 1e-9) {
-                                ++xa.agree;
-                            }
-                        } else if (two_sided_s_dot) {
-                            ++xa.only_solve;
-                        } else if (interval_s_dot) {
-                            ++xa.only_interval;
-                        } else {
-                            ++xa.neither;
-                        }
-                        if (xa.affine_backward) {
-                            two_sided_s_dot = interval_s_dot;
-                        }
+                    // TODO(RSDK-12850): An eq. 38 switching point carries no backward mandate, and the first step
+                    // from one starts exactly on the curve of the segment it enters, where the band at its arrival
+                    // end collapses and can invert by rounding. No step length finds an overlap there, so that one
+                    // step takes the one-sided solve. Remove the exception once eq. 38 points carry a mandate.
+                    if (two_sided_s_dot) {
+                        next_point.s_dot = *two_sided_s_dot;
+                    } else if (backwards_points.size() == 1 && where.kind == switching_point_kind::k_discontinuous_curvature) {
+                        next_point.s_dot = solve(std::nullopt);
+                    } else if (delta_s >= arc_length{traj.options_.epsilon}) {
+                        // Intersection detection has not yet moved the window, so unlike the retry after the limit
+                        // curve check below, there is nothing to restore.
+                        retry_dt = step_dt / 2.0;
+                        continue;
+                    } else {
+                        throw std::runtime_error{
+                            "TOTG algorithm error: backward integration found no step valid at both ends - switching point is invalid"};
                     }
-                    // XXEXPERIMENT end
-                    next_point.s_dot = two_sided_s_dot ? *two_sided_s_dot : solve(std::nullopt);
                 }
 
                 // Detect intersection between the backward step [next_point, current_point] and the
