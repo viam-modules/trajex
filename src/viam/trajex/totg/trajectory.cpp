@@ -1605,7 +1605,7 @@ trajectory trajectory::create(class path p, options opt, integration_points poin
                             q_prime, q_double_prime, current_point.s_dot, delta_s, traj.options_.max_acceleration, eps);
                         const auto s_ddot_min = std::max(free_departure->s_ddot_min, landing.s_ddot_min);
                         const auto s_ddot_max = std::min(free_departure->s_ddot_max, landing.s_ddot_max);
-                        if (eps.wrap(s_ddot_desired) <= eps.wrap(s_ddot_max) || eps.wrap(s_ddot_min) > eps.wrap(s_ddot_max)) {
+                        if (eps.wrap(free_departure->s_ddot_max) <= eps.wrap(s_ddot_max) || eps.wrap(s_ddot_min) > eps.wrap(s_ddot_max)) {
                             return std::nullopt;
                         }
 
