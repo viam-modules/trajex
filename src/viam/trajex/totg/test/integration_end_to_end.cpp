@@ -508,9 +508,9 @@ BOOST_DATA_TEST_CASE(spiral_rectangle_6dof, boost::unit_test::data::make(get_spi
             .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                        .required = {{.percent = 0.764, .violations = 27}}},
             .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                          .required = {{.percent = 0.31, .violations = 47}}},
+                                          .required = {{.percent = 0.31, .violations = 38}}},
             .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                            .required = {{.percent = 0.222, .violations = 28}}},
+                                                            .required = {{.percent = 0.228, .violations = 31}}},
             .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
                                                  .required = {{.percent = 0.441, .violations = 27}}},
         };
