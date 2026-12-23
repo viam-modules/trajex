@@ -178,12 +178,6 @@ BOOST_DATA_TEST_CASE(two_dof_right_angle_rotated, EXTREMAL_DATA(2), profile) {
 BOOST_DATA_TEST_CASE(two_dof_zero_length_segment, EXTREMAL_DATA(2), profile) {
     trajectory_test_fixture fixture(2);
 
-    // TODO(RSDK-13890): Remove these required tolerances.
-    if (profile.name == "all_accel_constrained") {
-        fixture.validation = {.phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                                         .required = {{.percent = 101, .violations = 1}}}};
-    }
-
     fixture.allow_any_events()
         .set_max_velocity(profile.max_velocity)
         .set_max_acceleration(profile.max_acceleration)
@@ -204,16 +198,6 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_loose_tight, EXTREMAL_DATA(2), pro
     // Waypoints (radians): (0,0) -> (0,1) -> (1,1) -> (0.5, 1+sqrt(3)/2)
     // Turn at (0,1): 90 deg. Turn at (1,1): 120 deg (incoming (1,0), outgoing (-0.5, sqrt(3)/2)).
     trajectory_test_fixture fixture(2);
-
-    // TODO(RSDK-13890): Remove these required tolerances.
-    if (profile.name == "all_accel_constrained") {
-        fixture.validation = {
-            .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                       .required = {{.percent = 101, .violations = 21}}},
-            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.11, .violations = 1}}},
-        };
-    }
 
     fixture.allow_any_events()
         .set_max_velocity(profile.max_velocity)
@@ -249,16 +233,6 @@ BOOST_DATA_TEST_CASE(two_dof_asymmetric_blend_tight_loose, EXTREMAL_DATA(2), pro
     // Turn at (1,0): 120 deg (incoming (1,0), outgoing (-0.5, sqrt(3)/2)).
     // Turn at (0.5, sqrt(3)/2): 90 deg (incoming (-0.5, sqrt(3)/2), outgoing (sqrt(3)/2, 0.5)).
     trajectory_test_fixture fixture(2);
-
-    // TODO(RSDK-13890): Remove these required tolerances.
-    if (profile.name == "all_accel_constrained") {
-        fixture.validation = {
-            .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                       .required = {{.percent = 101, .violations = 20}}},
-            .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                 .required = {{.percent = 0.11, .violations = 1}}},
-        };
-    }
 
     fixture.allow_any_events()
         .set_max_velocity(profile.max_velocity)
@@ -336,18 +310,6 @@ BOOST_DATA_TEST_CASE(two_dof_double_reversal_two_joints_in_the_morning, EXTREMAL
 // found empirically by iterating until we engineered a graph shape that met the needs.
 BOOST_AUTO_TEST_CASE(RSDK_13450_nonfirst_extremum_is_switching_point) {
     trajectory_test_fixture fixture(5);
-
-    // TODO(RSDK-13890): Remove these required tolerances.
-    fixture.validation = {
-        .phase_plane_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                                   .required = {{.percent = 1.67, .violations = 178}}},
-        .joint_sample_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                      .required = {{.percent = 1.29, .violations = 341}}},
-        .joint_sample_finite_difference_acceleration = {.desired = k_default_validation_tolerance_percent,
-                                                        .required = {{.percent = 1.01, .violations = 379}}},
-        .joint_point_acceleration_arrival = {.desired = k_default_validation_tolerance_percent,
-                                             .required = {{.percent = 1.43, .violations = 215}}},
-    };
 
     const xvector<> max_velocity = {100.0, 100.0, 100.0, 100.0, 100.0};
     const xvector<> max_acceleration = {6, 0.75, 2, 0.5, 4};
